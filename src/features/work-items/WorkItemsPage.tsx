@@ -25,11 +25,13 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
 
  async function load(){
   setLoading(true)
-  let request=client.from('work_items').select('id,title,description,module_key,status,priority,due_at').order('created_at',{ascending:false})
+  const cacheKey='work-items:'+(moduleKey??'all')
+  if(!navigator.onLine){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);setLoading(false);return}
+  let request=client.from('work_items').select('id,title,description,module_key,status,priority,due_at,assignee_id').order('created_at',{ascending:false})
   if(moduleKey)request=request.eq('module_key',moduleKey)
   const {data,error:loadError}=await request.limit(200)
-  if(loadError)setError(loadError.message)
-  else setItems((data??[]) as WorkItem[])
+  if(loadError){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);else setError(loadError.message)}
+  else{const list=(data??[]) as WorkItem[];setItems(list);await cacheRecords(cacheKey,list)}
   setLoading(false)
  }
  useEffect(()=>{void load();const refresh=()=>void load();window.addEventListener('guw-pull',refresh);return()=>window.removeEventListener('guw-pull',refresh)},[client,moduleKey])
@@ -38,7 +40,8 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
  async function create(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!title.trim())return
   setSaving(true);setError('')
-  const {data:{session}}=await client.auth.getSession()\n  const user=session?.user
+  const {data:{session}}=await client.auth.getSession()
+  const user=session?.user
   const item:WorkItem={id:crypto.randomUUID(),title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',status:'todo',priority,due_at:dueAt||null}
   const payload={...item,created_by:user?.id}
   if(navigator.onLine){

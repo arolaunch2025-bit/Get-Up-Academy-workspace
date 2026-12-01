@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { queueMutation } from '../../lib/offline-db'
+import { queueMutation,cacheRecords,readCached } from '../../lib/offline-db'
 
 export const peopleColumns = [
   ['name','Nom complet','text',240],

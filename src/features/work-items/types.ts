@@ -6,6 +6,7 @@ export type WorkItem = {
   status: string
   priority: string
   due_at: string | null
+  assignee_id?: string | null
 }
 export type Workbook = {
   id: string
