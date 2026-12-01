@@ -63,7 +63,14 @@ export default function WorkItemDetail({client,item,onBack,onChanged}:Props){
   onChanged({...item,[field]:value} as WorkItem)
  }
 
- async function assignMember(value:string){\n  const assignee_id=value||null\n  if(navigator.onLine){const {error}=await client.from('work_items').update({assignee_id}).eq('id',item.id);if(error){setMessage(error.message);return}}\n  else await queueMutation({table:'work_items',operation:'update',values:{assignee_id},filters:{id:item.id}})\n  onChanged({...item,assignee_id})\n }\n\n async function saveDescription(event:FormEvent<HTMLFormElement>){
+ async function assignMember(value:string){
+  const assignee_id=value||null
+  if(navigator.onLine){const {error}=await client.from('work_items').update({assignee_id}).eq('id',item.id);if(error){setMessage(error.message);return}}
+  else await queueMutation({table:'work_items',operation:'update',values:{assignee_id},filters:{id:item.id}})
+  onChanged({...item,assignee_id})
+ }
+
+ async function saveDescription(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   await saveSpace()
  }
