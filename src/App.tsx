@@ -93,7 +93,7 @@ export default function App(){
  if(!supabase)return <LoginPage/>
  if(!user)return <LoginPage/>
  if(member===null)return <div className="center"><div className="logo">GU</div><p>Vérification de vos accès…</p></div>
- if(member===false)return <div className="center"><h1>Accès non autorisé</h1><p>Demandez à l'administrateur de vous ajouter au workspace.</p><button className="primary" onClick={()=>void logout()}>Se déconnecter</button></div>
+ if(member===false)return <div className="center"><h1>Votre compte est prêt, mais l'espace n'est pas encore initialisé.</h1><p>Actualisez la page. Si le problème persiste, contactez l'administrateur.</p><button className="primary" onClick={()=>window.location.reload()}>Actualiser</button><button className="secondary" onClick={()=>void logout()}>Se déconnecter</button></div>
 
  const current=spaces.find(space=>space[0]===section)
  return <div className="layout">
