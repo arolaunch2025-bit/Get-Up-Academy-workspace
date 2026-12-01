@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { WorkbookColumn } from './types'
 
 export const peopleColumns = [
   ['name','Nom complet','text',240],
