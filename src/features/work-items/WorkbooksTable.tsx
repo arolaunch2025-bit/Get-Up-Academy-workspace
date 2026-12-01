@@ -1,0 +1,152 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { Plus, Table2, Users, BookOpen, ExternalLink, Link2, Trash2, X, Save, ChevronDown } from 'lucide-react'
+import type { Workbook, WorkbookCell, WorkbookColumn, WorkbookRow, WorkbookSource } from './types'
+import { addWorkbookColumn, addWorkbookRow, createWorkbook, saveCell } from './workbook-service'
+
+type Props = { client: SupabaseClient; spaceId: string }
+type RowSource = { label: string; url: string; source_type: string; note: string }
+
+export default function WorkbooksTable({ client, spaceId }: Props) {
+  const [workbooks,setWorkbooks]=useState<Workbook[]>([])
+  const [activeId,setActiveId]=useState('')
+  const [columns,setColumns]=useState<WorkbookColumn[]>([])
+  const [rows,setRows]=useState<WorkbookRow[]>([])
+  const [cells,setCells]=useState<WorkbookCell[]>([])
+  const [sources,setSources]=useState<WorkbookSource[]>([])
+  const [loading,setLoading]=useState(true)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [newBook,setNewBook]=useState(false)
+  const [bookName,setBookName]=useState('')
+  const [template,setTemplate]=useState<'custom'|'people_directory'|'research_register'>('people_directory')
+  const [newColumn,setNewColumn]=useState(false)
+  const [columnName,setColumnName]=useState('')
+  const [columnType,setColumnType]=useState('text')
+  const [sourceRow,setSourceRow]=useState<WorkbookRow|null>(null)
+  const [sourceForm,setSourceForm]=useState<RowSource>({label:'',url:'',source_type:'reference',note:''})
+
+  const active = workbooks.find(book=>book.id===activeId)
+  const cellMap = useMemo(()=>{
+    const map = new Map<string,unknown>()
+    cells.forEach(cell=>map.set(cell.row_id+'|'+cell.column_id,cell.value))
+    return map
+  },[cells])
+
+  async function loadBooks() {
+    setLoading(true);setError('')
+    const {data,error:loadError}=await client.from('workbooks').select('id,name,description,template_key').eq('work_item_space_id',spaceId).order('sort_order').order('created_at')
+    if(loadError){setError(loadError.message);setLoading(false);return}
+    const list=(data??[]) as Workbook[]
+    setWorkbooks(list)
+    setActiveId(current=>list.some(book=>book.id===current)?current:(list[0]?.id??''))
+    setLoading(false)
+  }
+
+  async function loadWorkbook(bookId:string) {
+    if(!bookId)return
+    setLoading(true);setError('')
+    const [colResult,rowResult]=await Promise.all([
+      client.from('workbook_columns').select('*').eq('workbook_id',bookId).order('sort_order'),
+      client.from('workbook_rows').select('id,row_order').eq('workbook_id',bookId).order('row_order'),
+    ])
+    if(colResult.error||rowResult.error){setError(colResult.error?.message??rowResult.error?.message??'Chargement impossible');setLoading(false);return}
+    const nextRows=(rowResult.data??[]) as WorkbookRow[]
+    setColumns((colResult.data??[]) as WorkbookColumn[])
+    setRows(nextRows)
+    if(nextRows.length){
+      const ids=nextRows.map(row=>row.id)
+      const [cellResult,sourceResult]=await Promise.all([
+        client.from('workbook_cells').select('*').in('row_id',ids),
+        client.from('workbook_row_sources').select('*').in('row_id',ids).order('created_at',{ascending:false}),
+      ])
+      if(cellResult.error||sourceResult.error){setError(cellResult.error?.message??sourceResult.error?.message??'Chargement des données impossible')}
+      setCells((cellResult.data??[]) as WorkbookCell[])
+      setSources((sourceResult.data??[]) as WorkbookSource[])
+    } else {setCells([]);setSources([])}
+    setLoading(false)
+  }
+
+  useEffect(()=>{void loadBooks()},[spaceId])
+  useEffect(()=>{if(activeId)void loadWorkbook(activeId);else{setColumns([]);setRows([]);setCells([]);setSources([])}},[activeId])
+
+  async function makeWorkbook(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();if(!bookName.trim())return
+    setBusy(true);setError('')
+    try{
+      const id=await createWorkbook(client,spaceId,bookName.trim(),template)
+      setBookName('');setNewBook(false);await loadBooks();setActiveId(id)
+    }catch(e){setError(e instanceof Error?e.message:'Création impossible')}
+    setBusy(false)
+  }
+
+  async function makeColumn(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();if(!activeId||!columnName.trim())return
+    setBusy(true)
+    try{await addWorkbookColumn(client,activeId,columnName.trim(),columnType);setColumnName('');setNewColumn(false);await loadWorkbook(activeId)}
+    catch(e){setError(e instanceof Error?e.message:'Ajout impossible')}
+    setBusy(false)
+  }
+
+  async function makeRow(){
+    if(!activeId)return
+    setBusy(true)
+    try{await addWorkbookRow(client,activeId,rows.length?Math.max(...rows.map(row=>row.row_order))+1:0);await loadWorkbook(activeId)}
+    catch(e){setError(e instanceof Error?e.message:'Ajout impossible')}
+    setBusy(false)
+  }
+
+  async function updateCell(rowId:string,columnId:string,value:string){
+    try{
+      await saveCell(client,rowId,columnId,value)
+      setCells(current=>{
+        const existing=current.find(cell=>cell.row_id===rowId&&cell.column_id===columnId)
+        if(existing)return current.map(cell=>cell===existing?{...cell,value}:cell)
+        return [...current,{id:rowId+'-'+columnId,row_id:rowId,column_id:columnId,value}]
+      })
+    }catch(e){setError(e instanceof Error?e.message:'Enregistrement impossible')}
+  }
+
+  async function addSource(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();if(!sourceRow||!sourceForm.label.trim())return
+    setBusy(true)
+    const {error:insertError}=await client.from('workbook_row_sources').insert({
+      row_id:sourceRow.id,label:sourceForm.label.trim(),url:sourceForm.url.trim()||null,
+      source_type:sourceForm.source_type,note:sourceForm.note.trim()||null,
+    })
+    if(insertError)setError(insertError.message)
+    else {setSourceRow(null);setSourceForm({label:'',url:'',source_type:'reference',note:''});await loadWorkbook(activeId)}
+    setBusy(false)
+  }
+
+  async function deleteRow(row:WorkbookRow){
+    if(!window.confirm('Supprimer cette ligne et ses sources ?'))return
+    const {error:deleteError}=await client.from('workbook_rows').delete().eq('id',row.id)
+    if(deleteError)setError(deleteError.message);else await loadWorkbook(activeId)
+  }
+
+  function displayValue(rowId:string,col:WorkbookColumn){
+    const value=cellMap.get(rowId+'|'+col.id)
+    if(value===null||value===undefined)return ''
+    if(typeof value==='object')return JSON.stringify(value)
+    return String(value)
+  }
+
+  return <section className="workbooks">
+    <div className="workbooks-heading"><div><h2>Classeurs de travail</h2><p>Des tableaux structurés pour collecter, comparer et documenter les informations.</p></div><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Nouveau classeur</button></div>
+    {workbooks.length>0&&<div className="workbook-tabs">{workbooks.map(book=><button key={book.id} className={book.id===activeId?'selected':''} onClick={()=>setActiveId(book.id)}>{book.template_key==='people_directory'?<Users/>:book.template_key==='research_register'?<BookOpen/>:<Table2/>}{book.name}</button>)}</div>}
+    {loading?<div className="workbook-empty">Chargement du classeur…</div>:!active?<div className="workbook-empty"><Table2/><b>Aucun classeur pour cette mission</b><span>Crée un tableau vide ou pars d'un modèle adapté à ta recherche.</span><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Créer un classeur</button></div>:<>
+      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s)</span></div><div><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Ajouter une colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ajouter une ligne</button></div></div>
+      {columns.length===0?<div className="workbook-empty">Ce classeur est vide. Ajoute les colonnes dont tu as besoin.</div>:<div className="sheet-scroll"><table className="sheet"><thead><tr><th className="row-number">#</th>{columns.map(col=><th key={col.id} style={{minWidth:col.width_px}}>{col.name}{col.is_required&&<i> *</i>}</th>)}<th className="source-head">Sources</th><th className="actions-head"></th></tr></thead><tbody>
+        {rows.map((row,index)=><tr key={row.id}><td className="row-number">{index+1}</td>{columns.map(col=><td key={col.id}><input aria-label={col.name+' ligne '+(index+1)} type={col.data_type==='date'?'date':col.data_type==='number'?'number':'text'} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/></td>)}<td><button className="source-button" onClick={()=>setSourceRow(row)}><Link2/> {sources.filter(source=>source.row_id===row.id).length} source(s)</button></td><td><button className="icon-button" title="Supprimer la ligne" onClick={()=>void deleteRow(row)}><Trash2/></button></td></tr>)}
+        {rows.length===0&&<tr><td colSpan={columns.length+3} className="no-rows">Aucune entrée. Clique sur « Ajouter une ligne » pour commencer.</td></tr>}
+      </tbody></table></div>}
+      <p className="sheet-hint">Les modifications d'une cellule sont enregistrées lorsque tu quittes le champ. Les sources restent attachées à chaque fiche.</p>
+    </>}
+    {error&&<div className="workbook-error" role="alert">{error}<button onClick={()=>setError('')}>Fermer</button></div>}
+    {newBook&&<div className="overlay" onClick={()=>setNewBook(false)}><form className="dialog" onSubmit={makeWorkbook} onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Nouveau classeur</h2><button type="button" onClick={()=>setNewBook(false)}><X/></button></div><label>Nom du classeur<input autoFocus value={bookName} onChange={e=>setBookName(e.target.value)} placeholder="Ex. Répertoire des artisans" required/></label><label>Modèle<select value={template} onChange={e=>setTemplate(e.target.value as typeof template)}><option value="people_directory">Répertoire de personnes</option><option value="research_register">Registre de recherche</option><option value="custom">Tableau vierge</option></select></label><p className="dialog-note">Tu pourras ajouter, modifier et organiser les colonnes après la création.</p><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setNewBook(false)}>Annuler</button><button className="primary" disabled={busy}>{busy?'Création…':'Créer le classeur'}</button></div></form></div>}
+    {newColumn&&<div className="overlay" onClick={()=>setNewColumn(false)}><form className="dialog" onSubmit={makeColumn} onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Ajouter une colonne</h2><button type="button" onClick={()=>setNewColumn(false)}><X/></button></div><label>Nom de la colonne<input autoFocus value={columnName} onChange={e=>setColumnName(e.target.value)} placeholder="Ex. Année d'expérience" required/></label><label>Type de donnée<select value={columnType} onChange={e=>setColumnType(e.target.value)}><option value="text">Texte court</option><option value="long_text">Texte long</option><option value="url">Lien web</option><option value="email">E-mail</option><option value="phone">Téléphone</option><option value="number">Nombre</option><option value="date">Date</option><option value="select">Liste de choix</option></select></label><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setNewColumn(false)}>Annuler</button><button className="primary" disabled={busy}>Ajouter</button></div></form></div>}
+    {sourceRow&&<div className="overlay" onClick={()=>setSourceRow(null)}><div className="dialog source-dialog" onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Sources de cette fiche</h2><button type="button" onClick={()=>setSourceRow(null)}><X/></button></div><div className="source-list">{sources.filter(source=>source.row_id===sourceRow.id).map(source=><div key={source.id}><b>{source.label}</b>{source.url&&<a href={source.url} target="_blank" rel="noreferrer">{source.url}<ExternalLink/></a>}{source.note&&<p>{source.note}</p>}</div>)}</div><form onSubmit={addSource}><label>Nom de la source<input value={sourceForm.label} onChange={e=>setSourceForm({...sourceForm,label:e.target.value})} required placeholder="Ex. Page Facebook officielle"/></label><label>Lien URL<input type="url" value={sourceForm.url} onChange={e=>setSourceForm({...sourceForm,url:e.target.value})} placeholder="https://…"/></label><label>Type<select value={sourceForm.source_type} onChange={e=>setSourceForm({...sourceForm,source_type:e.target.value})}><option value="reference">Référence</option><option value="primary">Source primaire</option><option value="social_profile">Profil social</option><option value="website">Site web</option><option value="directory">Annuaire</option><option value="other">Autre</option></select></label><label>Note<textarea value={sourceForm.note} onChange={e=>setSourceForm({...sourceForm,note:e.target.value})} placeholder="Ce que cette source confirme…"/></label><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setSourceRow(null)}>Fermer</button><button className="primary" disabled={busy}><Save/>Enregistrer la source</button></div></form></div></div>}
+  </section>
+}
