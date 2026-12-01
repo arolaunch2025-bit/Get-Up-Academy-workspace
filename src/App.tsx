@@ -1,4 +1,5 @@
 import { useEffect,useState } from 'react'
+import type { FormEvent } from 'react'
 import { supabase } from './lib/supabase'
 import { LayoutDashboard,Search,Library,GraduationCap,MessageSquare,Handshake,FolderKanban,ShieldCheck,FileText,Plus,LogOut,Menu,X,BookOpen,Users,CheckCircle2,Clock3,ArrowUpRight } from 'lucide-react'
 
@@ -20,8 +21,8 @@ export default function App(){
  useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>{if(data.session)checkMember()});const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{if(s)setTimeout(checkMember,0);else{setUser('');setMember(null);setItems([])}});return()=>subscription.unsubscribe()},[])
  async function checkMember(){if(!supabase)return;const {data:{user:u}}=await supabase.auth.getUser();if(!u)return;setUser(u.email??'');const {data,error:e}=await supabase.from('workspace_members').select('role,is_active').eq('user_id',u.id).maybeSingle();if(e){setError(e.message);return}setMember(!!data?.is_active);setRole(data?.role??'');if(data?.is_active)loadItems()}
  async function loadItems(){if(!supabase)return;const {data,error:e}=await supabase.from('work_items').select('id,title,module_key,status,priority,due_at').order('created_at',{ascending:false}).limit(100);if(e)setError(e.message);else setItems((data??[]) as Item[])}
- async function login(e:React.FormEvent){e.preventDefault();if(!supabase)return;setError('');const {error:e2}=await supabase.auth.signInWithPassword({email,password});if(e2)setError(e2.message)}
- async function addItem(e:React.FormEvent){e.preventDefault();if(!supabase)return;setSaving(true);const {error:e2}=await supabase.from('work_items').insert({title,module_key:module});setSaving(false);if(e2){setError(e2.message);return}setShow(false);setTitle('');loadItems()}
+ async function login(e:FormEvent){e.preventDefault();if(!supabase)return;setError('');const {error:e2}=await supabase.auth.signInWithPassword({email,password});if(e2)setError(e2.message)}
+ async function addItem(e:FormEvent){e.preventDefault();if(!supabase)return;setSaving(true);const {error:e2}=await supabase.from('work_items').insert({title,module_key:module});setSaving(false);if(e2){setError(e2.message);return}setShow(false);setTitle('');loadItems()}
  const filtered=items.filter(i=>(section==='overview'||i.module_key===section)&&i.title.toLowerCase().includes(query.toLowerCase()))
  const count=(s:string)=>items.filter(i=>i.status===s).length
  if(!supabase)return <div className="center"><h1>Get-Up Workspace</h1><p>Configurez les variables Supabase dans .env.local.</p></div>
