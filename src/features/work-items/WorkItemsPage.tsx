@@ -25,11 +25,13 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
 
  async function load(){
   setLoading(true)
+  const cacheKey='work-items:'+(moduleKey??'all')
+  if(!navigator.onLine){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);setLoading(false);return}
   let request=client.from('work_items').select('id,title,description,module_key,status,priority,due_at').order('created_at',{ascending:false})
   if(moduleKey)request=request.eq('module_key',moduleKey)
   const {data,error:loadError}=await request.limit(200)
-  if(loadError)setError(loadError.message)
-  else setItems((data??[]) as WorkItem[])
+  if(loadError){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);else setError(loadError.message)}
+  else{const list=(data??[]) as WorkItem[];setItems(list);await cacheRecords(cacheKey,list)}
   setLoading(false)
  }
  useEffect(()=>{void load();const refresh=()=>void load();window.addEventListener('guw-pull',refresh);return()=>window.removeEventListener('guw-pull',refresh)},[client,moduleKey])
