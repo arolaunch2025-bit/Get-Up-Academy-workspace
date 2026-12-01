@@ -57,14 +57,14 @@ export async function addWorkbookColumn(client:SupabaseClient,workbookId:string,
 export async function addWorkbookRow(client:SupabaseClient,workbookId:string,nextOrder:number){
  const userId=await currentUserId(client)
  if(!userId)throw new Error('Une première connexion en ligne est nécessaire avant le travail hors connexion.')
- const payload={id:crypto.randomUUID(),workbook_id:workbookId,row_order:nextOrder,created_by:userId}
+ const payload={id:crypto.randomUUID(),workbook_id:workbookId,row_order:nextOrder,created_by:userId,updated_at:new Date().toISOString()}
  if(navigator.onLine){const {error}=await client.from('workbook_rows').insert(payload);if(error)throw error}
  else await queueMutation({table:'workbook_rows',operation:'upsert',values:payload})
- return {id:payload.id,row_order:payload.row_order}
+ return {id:payload.id,row_order:payload.row_order,updated_at:payload.updated_at}
 }
-export async function saveCell(client:SupabaseClient,rowId:string,columnId:string,value:unknown){
+export async function saveCell(client:SupabaseClient,rowId:string,columnId:string,value:unknown,existing?:{id:string;updated_at?:string}){
  const userId=await currentUserId(client)
  const payload={id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value:value===''?null:value,updated_by:userId}
  if(navigator.onLine){const {error}=await client.from('workbook_cells').upsert(payload,{onConflict:'row_id,column_id'});if(error)throw error}
- else await queueMutation({table:'workbook_cells',operation:'upsert',values:payload,onConflict:'row_id,column_id'})
+ else if(existing?.id)await queueMutation({table:'workbook_cells',operation:'update',values:{value:payload.value,updated_by:userId,updated_at:new Date().toISOString()},filters:{id:existing.id},expectedUpdatedAt:existing.updated_at})\n else await queueMutation({table:'workbook_cells',operation:'upsert',values:payload,onConflict:'row_id,column_id'})
 }
