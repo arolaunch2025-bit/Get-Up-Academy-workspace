@@ -42,8 +42,9 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
   setSaving(true);setError('')
   const {data:{session}}=await client.auth.getSession()
   const user=session?.user
-  const item:WorkItem={id:crypto.randomUUID(),title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',status:'todo',priority,due_at:dueAt||null}
-  const payload={...item,created_by:user?.id}
+  const now=new Date().toISOString()
+  const item:WorkItem={id:crypto.randomUUID(),updated_at:now,title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',status:'todo',priority,due_at:dueAt||null}
+  const payload={...item,created_by:user?.id,created_at:now}
   if(navigator.onLine){
    const {data,error:createError}=await client.from('work_items').insert(payload).select('id,title,description,module_key,status,priority,due_at').single()
    if(createError)setError(createError.message)

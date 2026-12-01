@@ -53,7 +53,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function loadBooks() {
     setLoading(true);setError('')
     if(!navigator.onLine){const cached=await readCached<Workbook[]>('books:'+spaceId);if(cached){setWorkbooks(cached);setActiveId(current=>cached.some(book=>book.id===current)?current:(cached[0]?.id??''))}setLoading(false);return}
-    const {data,error:loadError}=await client.from('workbooks').select('id,name,description,template_key').eq('work_item_space_id',spaceId).order('sort_order').order('created_at')
+    const {data,error:loadError}=await client.from('workbooks').select('id,name,description,template_key,updated_at').eq('work_item_space_id',spaceId).order('sort_order').order('created_at')
     if(loadError){const cached=await readCached<Workbook[]>('books:'+spaceId);if(cached)setWorkbooks(cached);else setError(loadError.message);setLoading(false);return}
     const list=(data??[]) as Workbook[]
     await cacheRecords('books:'+spaceId,list)
@@ -68,7 +68,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(!navigator.onLine){const cached=await readCached<{columns:WorkbookColumn[];rows:WorkbookRow[];cells:WorkbookCell[];sources:WorkbookSource[]}>('workbook:'+bookId);if(cached){setColumns(cached.columns);setRows(cached.rows);setCells(cached.cells);setSources(cached.sources)}setLoading(false);return}
     const [colResult,rowResult]=await Promise.all([
       client.from('workbook_columns').select('*').eq('workbook_id',bookId).order('sort_order'),
-      client.from('workbook_rows').select('id,row_order').eq('workbook_id',bookId).order('row_order'),
+      client.from('workbook_rows').select('id,row_order,updated_at').eq('workbook_id',bookId).order('row_order'),
     ])
     if(colResult.error||rowResult.error){setError(colResult.error?.message??rowResult.error?.message??'Chargement impossible');setLoading(false);return}
     const nextRows=(rowResult.data??[]) as WorkbookRow[]
@@ -111,7 +111,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     const name=window.prompt('Nouveau nom du classeur',active.name)?.trim()
     if(!name||name===active.name)return
     if(navigator.onLine){const {error:renameError}=await client.from('workbooks').update({name}).eq('id',active.id);if(renameError){setError(renameError.message);return}}
-    else await queueMutation({table:'workbooks',operation:'update',values:{name},filters:{id:active.id}})
+    else await queueMutation({table:'workbooks',operation:'update',values:{name},filters:{id:active.id},expectedUpdatedAt:active.updated_at})
     setWorkbooks(current=>current.map(book=>book.id===active.id?{...book,name}:book));
   }
 
@@ -119,7 +119,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     const name=window.prompt('Nom de la colonne',column.name)?.trim()
     if(!name||name===column.name)return
     if(navigator.onLine){const {error:renameError}=await client.from('workbook_columns').update({name}).eq('id',column.id);if(renameError){setError(renameError.message);return}}
-    else await queueMutation({table:'workbook_columns',operation:'update',values:{name},filters:{id:column.id}})
+    else await queueMutation({table:'workbook_columns',operation:'update',values:{name},filters:{id:column.id},expectedUpdatedAt:column.updated_at})
     setColumns(current=>current.map(item=>item.id===column.id?{...item,name}:item))
   }
 
@@ -143,7 +143,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     try{
       await saveCell(client,rowId,columnId,value)
       const existing=cells.find(cell=>cell.row_id===rowId&&cell.column_id===columnId)
-      const next=existing?cells.map(cell=>cell===existing?{...cell,value}:cell):[...cells,{id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value}]
+      const next=existing?cells.map(cell=>cell===existing?{...cell,value,updated_at:new Date().toISOString()}:cell):[...cells,{id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value,updated_at:new Date().toISOString()}]
       setCells(next);await cacheRecords('workbook:'+activeId,{columns,rows,cells:next,sources})
     }catch(e){setError(e instanceof Error?e.message:'Enregistrement impossible')}
   }
@@ -163,7 +163,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function deleteRow(row:WorkbookRow){
     if(!window.confirm('Supprimer cette ligne et ses sources ?'))return
     if(navigator.onLine){const {error:deleteError}=await client.from('workbook_rows').delete().eq('id',row.id);if(deleteError){setError(deleteError.message);return}}
-    else await queueMutation({table:'workbook_rows',operation:'delete',filters:{id:row.id}})
+    else await queueMutation({table:'workbook_rows',operation:'delete',filters:{id:row.id},expectedUpdatedAt:row.updated_at})
     const nextRows=rows.filter(item=>item.id!==row.id);const nextCells=cells.filter(item=>item.row_id!==row.id);const nextSources=sources.filter(item=>item.row_id!==row.id)
     setRows(nextRows);setCells(nextCells);setSources(nextSources);await cacheRecords('workbook:'+activeId,{columns,rows:nextRows,cells:nextCells,sources:nextSources})
   }
@@ -183,35 +183,42 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(!active)return
     setImporting(true);setError('')
     try{
+      const {data:{session}}=await client.auth.getSession()
+      if(!session?.user.id)throw new Error('Connecte-toi en ligne avant de préparer un import hors connexion.')
       let matrix:string[][]=[]
-      if(file.name.toLowerCase().endsWith('.csv')){
-        const text=await file.text();matrix=parseCsv(text)
-      }else{
+      if(file.name.toLowerCase().endsWith('.csv'))matrix=parseCsv(await file.text())
+      else{
         const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await file.arrayBuffer())
         const sheet=workbook.worksheets[0]
-        if(sheet)sheet.eachRow({includeEmpty:false},row=>matrix.push(row.values.slice(1).map(value=>String(value??''))))
+        if(sheet)sheet.eachRow({includeEmpty:false},row=>matrix.push((Array.isArray(row.values)?row.values.slice(1):[]).map((value:unknown)=>String(value??''))))
       }
       if(matrix.length<2)throw new Error('Le fichier doit contenir une ligne d’en-têtes et au moins une fiche.')
       const headers=matrix[0].map(value=>value.trim().toLowerCase())
       const mapped=columns.map(column=>headers.indexOf(column.name.trim().toLowerCase()))
       const valid=mapped.map((index,columnIndex)=>({index,column:columns[columnIndex]})).filter(item=>item.index>=0)
       if(!valid.length)throw new Error('Aucune colonne du fichier ne correspond aux colonnes de ce classeur.')
+      const nextRows=[...rows]
+      const nextCells=[...cells]
       for(let rowIndex=1;rowIndex<matrix.length;rowIndex++){
         const row=matrix[rowIndex]
         if(!row.some(value=>value.trim()))continue
+        const now=new Date().toISOString()
         const rowId=crypto.randomUUID()
-        const payload={id:rowId,workbook_id:active.id,row_order:rows.length+rowIndex}
-        if(navigator.onLine){const {error:rowError}=await client.from('workbook_rows').insert({...payload,created_by:(await client.auth.getSession()).data.session?.user.id});if(rowError)throw rowError}
-        else await queueMutation({table:'workbook_rows',operation:'upsert',values:{...payload,created_by:(await client.auth.getSession()).data.session?.user.id}})
+        const rowPayload={id:rowId,workbook_id:active.id,row_order:rows.length+rowIndex,created_by:session.user.id,created_at:now,updated_at:now}
+        if(navigator.onLine){const {error:rowError}=await client.from('workbook_rows').insert(rowPayload);if(rowError)throw rowError}
+        else await queueMutation({table:'workbook_rows',operation:'upsert',values:rowPayload})
+        nextRows.push({id:rowId,row_order:rowPayload.row_order,updated_at:now})
         for(const item of valid){
           const value=row[item.index]??''
           if(!value)continue
-          const cell={id:crypto.randomUUID(),row_id:rowId,column_id:item.column.id,value}
+          const cell={id:crypto.randomUUID(),row_id:rowId,column_id:item.column.id,value,updated_by:session.user.id,updated_at:now}
           if(navigator.onLine){const {error:cellError}=await client.from('workbook_cells').upsert(cell,{onConflict:'row_id,column_id'});if(cellError)throw cellError}
           else await queueMutation({table:'workbook_cells',operation:'upsert',values:cell,onConflict:'row_id,column_id'})
+          nextCells.push(cell)
         }
       }
-      await loadWorkbook(active.id)
+      if(navigator.onLine)await loadWorkbook(active.id)
+      else{setRows(nextRows);setCells(nextCells);await cacheRecords('workbook:'+active.id,{columns,rows:nextRows,cells:nextCells,sources})}
     }catch(error){setError(error instanceof Error?error.message:'Import impossible')}
     setImporting(false)
   }
@@ -233,7 +240,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     </>}
     {error&&<div className="workbook-error" role="alert">{error}<button onClick={()=>setError('')}>Fermer</button></div>}
     {newBook&&<div className="overlay" onClick={()=>setNewBook(false)}><form className="dialog" onSubmit={makeWorkbook} onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Nouveau classeur</h2><button type="button" onClick={()=>setNewBook(false)}><X/></button></div><label>Nom du classeur<input autoFocus value={bookName} onChange={e=>setBookName(e.target.value)} placeholder="Ex. Répertoire des artisans" required/></label><label>Modèle<select value={template} onChange={e=>setTemplate(e.target.value as typeof template)}><option value="people_directory">Répertoire de personnes</option><option value="research_register">Registre de recherche</option><option value="custom">Tableau vierge</option>{templates.map(saved=><option key={saved.id} value={'saved:'+saved.id}>Modèle : {saved.name}</option>)}</select></label><p className="dialog-note">Tu pourras ajouter, modifier et organiser les colonnes après la création.</p><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setNewBook(false)}>Annuler</button><button className="primary" disabled={busy}>{busy?'Création…':'Créer le classeur'}</button></div></form></div>}
-    {saveTemplateOpen&&<div className="overlay" onClick={()=>setSaveTemplateOpen(false)}><form className="dialog" onSubmit={async event=>{event.preventDefault();setBusy(true);try{const id=await saveWorkbookTemplate(client,templateName.trim(),templateCategory,columns);const updated=await listWorkbookTemplates(client);setTemplates(updated);setSaveTemplateOpen(false);setTemplateName('');setError('Modèle enregistré.')}catch(error){setError(error instanceof Error?error.message:'Enregistrement impossible')}setBusy(false)}} onClick={event=>event.stopPropagation()}><div className="dialogtop"><h2>Enregistrer comme modèle</h2><button type="button" onClick={()=>setSaveTemplateOpen(false)}><X/></button></div><label>Nom du modèle<input value={templateName} onChange={event=>setTemplateName(event.target.value)} required placeholder="Ex. Répertoire des experts"/></label><label>Catégorie<select value={templateCategory} onChange={event=>setTemplateCategory(event.target.value)}><option value="experts">Experts</option><option value="artisans">Artisans</option><option value="schools">Écoles</option><option value="organizations">Organisations</option><option value="knowledge_resources">Ressources pédagogiques</option><option value="custom">Autre</option></select></label><p className="dialog-note">Le modèle conserve les noms, types et options des colonnes. Les fiches et les commentaires ne sont pas copiés.</p><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setSaveTemplateOpen(false)}>Annuler</button><button className="primary" disabled={busy}>Enregistrer le modèle</button></div></form></div>}
+    {saveTemplateOpen&&<div className="overlay" onClick={()=>setSaveTemplateOpen(false)}><form className="dialog" onSubmit={async event=>{event.preventDefault();setBusy(true);try{await saveWorkbookTemplate(client,templateName.trim(),templateCategory,columns);const updated=await listWorkbookTemplates(client);setTemplates(updated);setSaveTemplateOpen(false);setTemplateName('');setError('Modèle enregistré.')}catch(error){setError(error instanceof Error?error.message:'Enregistrement impossible')}setBusy(false)}} onClick={event=>event.stopPropagation()}><div className="dialogtop"><h2>Enregistrer comme modèle</h2><button type="button" onClick={()=>setSaveTemplateOpen(false)}><X/></button></div><label>Nom du modèle<input value={templateName} onChange={event=>setTemplateName(event.target.value)} required placeholder="Ex. Répertoire des experts"/></label><label>Catégorie<select value={templateCategory} onChange={event=>setTemplateCategory(event.target.value)}><option value="experts">Experts</option><option value="artisans">Artisans</option><option value="schools">Écoles</option><option value="organizations">Organisations</option><option value="knowledge_resources">Ressources pédagogiques</option><option value="custom">Autre</option></select></label><p className="dialog-note">Le modèle conserve les noms, types et options des colonnes. Les fiches et les commentaires ne sont pas copiés.</p><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setSaveTemplateOpen(false)}>Annuler</button><button className="primary" disabled={busy}>Enregistrer le modèle</button></div></form></div>}
     {newColumn&&<div className="overlay" onClick={()=>setNewColumn(false)}><form className="dialog" onSubmit={makeColumn} onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Ajouter une colonne</h2><button type="button" onClick={()=>setNewColumn(false)}><X/></button></div><label>Nom de la colonne<input autoFocus value={columnName} onChange={e=>setColumnName(e.target.value)} placeholder="Ex. Année d'expérience" required/></label><label>Type de donnée<select value={columnType} onChange={e=>setColumnType(e.target.value)}><option value="text">Texte court</option><option value="long_text">Texte long</option><option value="url">Lien web</option><option value="email">E-mail</option><option value="phone">Téléphone</option><option value="number">Nombre</option><option value="date">Date</option><option value="select">Liste de choix</option></select></label><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setNewColumn(false)}>Annuler</button><button className="primary" disabled={busy}>Ajouter</button></div></form></div>}
     {selectedRow&&<RecordDetailModal client={client} rowId={selectedRow.id} columns={columns} values={Object.fromEntries(columns.map(column=>[column.column_key,displayValue(selectedRow.id,column)]))} sources={sources.filter(source=>source.row_id===selectedRow.id)} onClose={()=>setSelectedRow(null)}/>}
     {sourceRow&&<div className="overlay" onClick={()=>setSourceRow(null)}><div className="dialog source-dialog" onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Sources de cette fiche</h2><button type="button" onClick={()=>setSourceRow(null)}><X/></button></div><div className="source-list">{sources.filter(source=>source.row_id===sourceRow.id).map(source=><div key={source.id}><b>{source.label}</b>{source.url&&<a href={source.url} target="_blank" rel="noreferrer">{source.url}<ExternalLink/></a>}{source.note&&<p>{source.note}</p>}</div>)}</div><form onSubmit={addSource}><label>Nom de la source<input value={sourceForm.label} onChange={e=>setSourceForm({...sourceForm,label:e.target.value})} required placeholder="Ex. Page Facebook officielle"/></label><label>Lien URL<input type="url" value={sourceForm.url} onChange={e=>setSourceForm({...sourceForm,url:e.target.value})} placeholder="https://…"/></label><label>Type<select value={sourceForm.source_type} onChange={e=>setSourceForm({...sourceForm,source_type:e.target.value})}><option value="reference">Référence</option><option value="primary">Source primaire</option><option value="social_profile">Profil social</option><option value="website">Site web</option><option value="directory">Annuaire</option><option value="other">Autre</option></select></label><label>Note<textarea value={sourceForm.note} onChange={e=>setSourceForm({...sourceForm,note:e.target.value})} placeholder="Ce que cette source confirme…"/></label><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setSourceRow(null)}>Fermer</button><button className="primary" disabled={busy}><Save/>Enregistrer la source</button></div></form></div></div>}

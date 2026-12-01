@@ -7,12 +7,14 @@ export type WorkItem = {
   priority: string
   due_at: string | null
   assignee_id?: string | null
+  updated_at?: string
 }
 export type Workbook = {
   id: string
   name: string
   description: string | null
   template_key: string
+  updated_at?: string
 }
 export type WorkbookColumn = {
   id: string
@@ -23,9 +25,10 @@ export type WorkbookColumn = {
   is_required: boolean
   sort_order: number
   width_px: number
+  updated_at?: string
 }
-export type WorkbookRow = { id: string; row_order: number }
-export type WorkbookCell = { id: string; row_id: string; column_id: string; value: unknown }
+export type WorkbookRow = { id: string; row_order: number; updated_at?: string }
+export type WorkbookCell = { id: string; row_id: string; column_id: string; value: unknown; updated_at?: string }
 export type WorkbookSource = {
   id: string
   row_id: string

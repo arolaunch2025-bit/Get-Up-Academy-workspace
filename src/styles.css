@@ -132,3 +132,70 @@
 .sheet-search svg{width:14px;height:14px;flex-shrink:0}
 .sheet-search input{border:0;outline:0;width:100%;font:10px 'DM Sans',sans-serif;color:#354256}
 .sheet-search span{font-size:9px;white-space:nowrap;color:#8c96a4}
+
+/* Offline-first workspace */
+.header-right{display:flex;align-items:center;gap:18px}
+.sync-status{display:flex;align-items:center;gap:7px;color:#697586;font-size:10px;white-space:nowrap}
+.sync-status svg{width:14px;height:14px}
+.sync-status.offline{color:#a36a28}
+.sync-status.pending{color:#946f28}
+.sync-status.synced{color:#477b5b}
+.sync-status button{border:0;background:transparent;color:inherit;padding:3px;display:grid;place-items:center}
+.sync-status button svg{width:13px;height:13px}
+.spin{animation:guw-spin 1s linear infinite}
+@keyframes guw-spin{to{transform:rotate(360deg)}}
+.workbook-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.import-label{position:relative;cursor:pointer}
+.import-label input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.sheet .row-actions{display:flex;align-items:center;gap:2px;min-width:68px}
+.record-overlay{z-index:80}
+.record-dialog{width:min(760px,calc(100vw - 28px));max-height:92vh;display:flex;flex-direction:column;padding:0}
+.record-dialog>.dialogtop{padding:20px 22px 14px;border-bottom:1px solid var(--line);margin:0}
+.record-dialog>.dialogtop h2{font:750 19px Manrope;margin:5px 0 0;color:#26364c}
+.record-content{padding:18px 22px;overflow:auto}
+.record-section{padding:0 0 19px;margin-bottom:19px;border-bottom:1px solid var(--line)}
+.record-section:last-child{border-bottom:0;margin-bottom:0}
+.record-section h3{display:flex;align-items:center;gap:8px;font:700 13px Manrope;margin:0 0 13px;color:#304056}
+.record-section h3 svg{width:15px;height:15px;color:var(--blue)}
+.record-section h3 span{font:500 10px 'DM Sans',sans-serif;color:#929ba8}
+.record-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.record-fields>div{min-width:0;background:#fafbfd;border:1px solid #edf0f3;border-radius:6px;padding:10px}
+.record-fields small,.record-fields b{display:block}
+.record-fields small{font-size:9px;color:#7c8795;margin-bottom:6px}
+.record-fields b{font-size:11px;color:#354256;overflow-wrap:anywhere;font-weight:600}
+.record-sources{display:grid;gap:8px}
+.record-sources article{padding:10px 12px;border:1px solid var(--line);border-radius:6px}
+.record-sources b{display:block;font-size:11px}
+.record-sources a{display:flex;align-items:center;gap:6px;color:var(--blue);font-size:10px;margin-top:6px;overflow-wrap:anywhere}
+.record-sources a svg{width:12px;height:12px;flex-shrink:0}
+.record-sources p{font-size:10px;color:#687487;line-height:1.5;margin:7px 0}
+.record-sources small{font-size:9px;color:#929ba8}
+.record-muted{font-size:10px;color:#8a94a2}
+.record-comment-form{display:flex;align-items:flex-end;gap:10px;margin-bottom:15px}
+.record-comment-form textarea{flex:1;resize:vertical;border:1px solid var(--line);border-radius:6px;padding:10px;font:11px 'DM Sans',sans-serif}
+.record-comment-form button{white-space:nowrap}
+.record-comment-form button svg{width:13px}
+.record-comment{display:flex;gap:10px;padding:10px 0;border-top:1px solid #f0f1f3}
+.record-avatar{width:28px;height:28px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;background:#edf2f9;color:var(--blue)}
+.record-avatar svg{width:14px}
+.record-comment>div{min-width:0}
+.record-comment b,.record-comment small{display:block}
+.record-comment b{font-size:10px;color:#354256}
+.record-comment small{font-size:9px;color:#8b95a2;margin-top:2px}
+.record-comment p{font-size:11px;color:#536071;line-height:1.5;margin:6px 0 0;white-space:pre-wrap}
+.record-timeline{display:grid;gap:12px}
+.record-timeline article{display:flex;gap:10px;align-items:flex-start}
+.record-timeline article>i{width:8px;height:8px;border-radius:50%;background:var(--gold);margin:4px 0 0 3px;flex-shrink:0}
+.record-timeline b,.record-timeline small{display:block}
+.record-timeline b{font-size:10px;color:#475568;text-transform:capitalize}
+.record-timeline small{font-size:9px;color:#929ba8;margin-top:3px}
+.record-dialog>.dialogactions{padding:12px 22px;border-top:1px solid var(--line);margin:0}
+@media(max-width:720px){
+ .header-right{gap:9px}
+ .sync-status span{display:none}
+ .workbook-actions{width:100%}
+ .workbook-actions button,.workbook-actions label{flex:1;justify-content:center}
+ .record-fields{grid-template-columns:1fr}
+ .record-comment-form{flex-direction:column;align-items:stretch}
+ .record-dialog>.dialogtop,.record-content{padding-left:15px;padding-right:15px}
+}
