@@ -53,7 +53,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function loadBooks() {
     setLoading(true);setError('')
     if(!navigator.onLine){const cached=await readCached<Workbook[]>('books:'+spaceId);if(cached){setWorkbooks(cached);setActiveId(current=>cached.some(book=>book.id===current)?current:(cached[0]?.id??''))}setLoading(false);return}
-    const {data,error:loadError}=await client.from('workbooks').select('id,name,description,template_key').eq('work_item_space_id',spaceId).order('sort_order').order('created_at')
+    const {data,error:loadError}=await client.from('workbooks').select('id,name,description,template_key,updated_at').eq('work_item_space_id',spaceId).order('sort_order').order('created_at')
     if(loadError){const cached=await readCached<Workbook[]>('books:'+spaceId);if(cached)setWorkbooks(cached);else setError(loadError.message);setLoading(false);return}
     const list=(data??[]) as Workbook[]
     await cacheRecords('books:'+spaceId,list)
@@ -68,7 +68,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(!navigator.onLine){const cached=await readCached<{columns:WorkbookColumn[];rows:WorkbookRow[];cells:WorkbookCell[];sources:WorkbookSource[]}>('workbook:'+bookId);if(cached){setColumns(cached.columns);setRows(cached.rows);setCells(cached.cells);setSources(cached.sources)}setLoading(false);return}
     const [colResult,rowResult]=await Promise.all([
       client.from('workbook_columns').select('*').eq('workbook_id',bookId).order('sort_order'),
-      client.from('workbook_rows').select('id,row_order').eq('workbook_id',bookId).order('row_order'),
+      client.from('workbook_rows').select('id,row_order,updated_at').eq('workbook_id',bookId).order('row_order'),
     ])
     if(colResult.error||rowResult.error){setError(colResult.error?.message??rowResult.error?.message??'Chargement impossible');setLoading(false);return}
     const nextRows=(rowResult.data??[]) as WorkbookRow[]
@@ -111,7 +111,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     const name=window.prompt('Nouveau nom du classeur',active.name)?.trim()
     if(!name||name===active.name)return
     if(navigator.onLine){const {error:renameError}=await client.from('workbooks').update({name}).eq('id',active.id);if(renameError){setError(renameError.message);return}}
-    else await queueMutation({table:'workbooks',operation:'update',values:{name},filters:{id:active.id}})
+    else await queueMutation({table:'workbooks',operation:'update',values:{name},filters:{id:active.id},expectedUpdatedAt:active.updated_at})
     setWorkbooks(current=>current.map(book=>book.id===active.id?{...book,name}:book));
   }
 
@@ -119,7 +119,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     const name=window.prompt('Nom de la colonne',column.name)?.trim()
     if(!name||name===column.name)return
     if(navigator.onLine){const {error:renameError}=await client.from('workbook_columns').update({name}).eq('id',column.id);if(renameError){setError(renameError.message);return}}
-    else await queueMutation({table:'workbook_columns',operation:'update',values:{name},filters:{id:column.id}})
+    else await queueMutation({table:'workbook_columns',operation:'update',values:{name},filters:{id:column.id},expectedUpdatedAt:column.updated_at})
     setColumns(current=>current.map(item=>item.id===column.id?{...item,name}:item))
   }
 
@@ -163,7 +163,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function deleteRow(row:WorkbookRow){
     if(!window.confirm('Supprimer cette ligne et ses sources ?'))return
     if(navigator.onLine){const {error:deleteError}=await client.from('workbook_rows').delete().eq('id',row.id);if(deleteError){setError(deleteError.message);return}}
-    else await queueMutation({table:'workbook_rows',operation:'delete',filters:{id:row.id}})
+    else await queueMutation({table:'workbook_rows',operation:'delete',filters:{id:row.id},expectedUpdatedAt:row.updated_at})
     const nextRows=rows.filter(item=>item.id!==row.id);const nextCells=cells.filter(item=>item.row_id!==row.id);const nextSources=sources.filter(item=>item.row_id!==row.id)
     setRows(nextRows);setCells(nextCells);setSources(nextSources);await cacheRecords('workbook:'+activeId,{columns,rows:nextRows,cells:nextCells,sources:nextSources})
   }
