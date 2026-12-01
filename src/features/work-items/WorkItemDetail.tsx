@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ArrowLeft, CalendarDays, Check, Clock3, FileText, Save, Users } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Clock3, Save, Users } from 'lucide-react'
 import type { WorkItem } from './types'
 import WorkbooksTable from './WorkbooksTable'
 
