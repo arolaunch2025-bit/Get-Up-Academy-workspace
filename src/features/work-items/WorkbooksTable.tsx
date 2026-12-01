@@ -143,7 +143,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     try{
       await saveCell(client,rowId,columnId,value)
       const existing=cells.find(cell=>cell.row_id===rowId&&cell.column_id===columnId)
-      const next=existing?cells.map(cell=>cell===existing?{...cell,value}:cell):[...cells,{id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value}]
+      const next=existing?cells.map(cell=>cell===existing?{...cell,value,updated_at:new Date().toISOString()}:cell):[...cells,{id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value,updated_at:new Date().toISOString()}]
       setCells(next);await cacheRecords('workbook:'+activeId,{columns,rows,cells:next,sources})
     }catch(e){setError(e instanceof Error?e.message:'Enregistrement impossible')}
   }
