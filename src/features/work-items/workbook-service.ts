@@ -36,11 +36,16 @@ export async function createWorkbook(client:SupabaseClient,spaceId:string,name:s
   if(error)throw error
  }else await queueMutation({table:'workbooks',operation:'upsert',values:payload})
  const source=template==='people_directory'?peopleColumns:template==='research_register'?researchColumns:[]
+ let createdColumns:Array<Record<string,unknown>>=[]
  if(source.length){
   const columns=source.map(([key,label,type,width],index)=>({id:crypto.randomUUID(),workbook_id:id,name:label,column_key:key,data_type:type,width_px:width,sort_order:index,options:defaultOptions[key]??[],created_at:now,updated_at:now}))
+  createdColumns=columns
   if(navigator.onLine){const {error}=await client.from('workbook_columns').insert(columns);if(error)throw error}
   else for(const column of columns)await queueMutation({table:'workbook_columns',operation:'upsert',values:column})
  }
+ const previous=await readCached<Array<{id:string;name:string;description:null;template_key:string;updated_at:string}>>('books:'+spaceId)??[]
+ await cacheRecords('books:'+spaceId,[...previous,{id,name,description:null,template_key:template,updated_at:now}])
+ await cacheRecords('workbook:'+id,{columns:createdColumns,rows:[],cells:[],sources:[]})
  return id
 }
 export async function addWorkbookColumn(client:SupabaseClient,workbookId:string,name:string,type:string){
@@ -51,7 +56,7 @@ export async function addWorkbookColumn(client:SupabaseClient,workbookId:string,
  if(navigator.onLine){const {data}=await client.from('workbook_columns').select('column_key').eq('workbook_id',workbookId).like('column_key',key+'%');existing=data??[]}
  const uniqueKey=existing.some(c=>c.column_key===key)?key+'_'+crypto.randomUUID().slice(0,8):key
  const now=new Date().toISOString()
- const payload={id:crypto.randomUUID(),workbook_id:workbookId,name,column_key:uniqueKey,data_type:type,sort_order:existing.length+100,options:type==='select'?['À examiner','En cours','Terminé']:[],created_at:now,updated_at:now}
+ const payload={id:crypto.randomUUID(),workbook_id:workbookId,name,column_key:uniqueKey,data_type:type,sort_order:existing.length+100,options:type==='select'?['À examiner','En cours','Terminé']:[],is_required:false,width_px:180,created_at:now,updated_at:now}
  if(navigator.onLine){const {error}=await client.from('workbook_columns').insert(payload);if(error)throw error}
  else await queueMutation({table:'workbook_columns',operation:'upsert',values:payload})
  return payload
