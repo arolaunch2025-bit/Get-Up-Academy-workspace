@@ -46,7 +46,7 @@ export default function App(){
   async function loadMembership(){
    const client=supabase
    if(!client)return
-   const {data:{user:authUser}}=await client.auth.getUser()
+   const {data:{session}}=await client.auth.getSession()\n   const authUser=session?.user
    if(!authUser||cancelled)return
    const {data,error:membershipError}=await client.from('workspace_members').select('role,is_active').eq('user_id',authUser.id).maybeSingle()
    if(cancelled)return
