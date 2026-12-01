@@ -1,0 +1,6 @@
+-- Migration version: 20261201140510
+-- Supabase migration name: workspace_core_schema
+-- Applied successfully to project uezowcgjenhblbjcghsf on 2026-12-01.
+-- The authoritative DDL is the migration recorded in the Supabase project history.
+-- Do not execute this marker file as a fresh migration; reconcile with `supabase db pull`
+-- before adopting CLI-based migration workflows.
