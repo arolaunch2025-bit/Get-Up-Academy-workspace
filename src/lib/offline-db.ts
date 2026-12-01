@@ -7,6 +7,7 @@ export type PendingMutation = {
  createdAt: string
  attempts: number
  onConflict?: string
+ expectedUpdatedAt?: string
 }
 const DB_NAME='get-up-workspace-local'
 const DB_VERSION=1
@@ -84,8 +85,16 @@ export async function flushOutbox(client:{from:(table:string)=>any}):Promise<{se
   let query:any=client.from(item.table)
   if(item.operation==='upsert')query=query.upsert(item.values,item.onConflict?{onConflict:item.onConflict}:undefined)
   if(item.operation==='update'){
+   if(item.expectedUpdatedAt&&item.filters?.id){
+    const {data:current,error:checkError}=await client.from(item.table).select('updated_at').eq('id',item.filters.id).maybeSingle()
+    if(checkError||!current||current.updated_at!==item.expectedUpdatedAt){
+     await updateMutation({...item,attempts:item.attempts+1})
+     return {sent,remaining:queue.length-sent,error:'Conflit de synchronisation : une donnée a été modifiée ailleurs. Recharge et compare avant de réessayer.'}
+    }
+   }
    query=query.update(item.values)
    for(const [key,value] of Object.entries(item.filters??{}))query=query.eq(key,value)
+   if(item.expectedUpdatedAt){const {data,error}=await query.select('id');if(error){await updateMutation({...item,attempts:item.attempts+1});return {sent,remaining:queue.length-sent,error:error.message}}if(!data?.length){await updateMutation({...item,attempts:item.attempts+1});return {sent,remaining:queue.length-sent,error:'Conflit de synchronisation : cette donnée a changé ou a été supprimée.'}}await removeMutation(item.id);sent++;continue}
   }
   if(item.operation==='delete'){
    query=query.delete()
