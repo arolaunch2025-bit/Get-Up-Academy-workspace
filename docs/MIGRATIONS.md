@@ -18,4 +18,4 @@ Projet : uezowcgjenhblbjcghsf (get-up workspace, eu-west-1).
 **Attention :** le SQL source de la migration initiale doit encore être récupéré par `supabase db pull` et réconcilié dans le dépôt. Voir `supabase/migrations/README.md`. Ne pas lancer les migrations CLI depuis ce dépôt avant cette réconciliation.
 
 Deux migrations sont maintenant enregistrées :\n- 20261201140510 — workspace_core_schema (schéma initial)\n- 20261201140954 — workspace_members_policy_cleanup (regroupement des politiques SELECT des membres)
-- 20261201141019 — workspace_approval_guard (réservation des statuts de validation, qualification et publication aux administrateurs)\n\nVoir INITIAL_ADMIN.md pour l'amorçage du premier administrateur.
+- 20261201141019 — workspace_approval_guard (historique de la première règle de validation, désormais retirée)\n- 20261201152313 — simplify_workspace_onboarding (inscription automatique, rattrapage des comptes existants et collaboration simplifiée)\n\nVoir INITIAL_ADMIN.md pour l'amorçage du premier administrateur.
