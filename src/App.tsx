@@ -4,9 +4,9 @@ import LoginPage from './LoginPage'
 import WorkItemsPage from './features/work-items/WorkItemsPage'
 import SyncStatus from './components/SyncStatus'
 import { configureSync } from './lib/sync-engine'
-if(supabase)configureSync(supabase)
-
 import { LayoutDashboard,Search,Library,GraduationCap,MessageSquare,Handshake,FolderKanban,ShieldCheck,FileText,LogOut,Menu,X,ArrowUpRight } from 'lucide-react'
+
+if(supabase)configureSync(supabase)
 
 const spaces=[
  ['research','Recherche et études',Search,'Études de marché, besoins, concurrence et rapports'],
@@ -46,7 +46,8 @@ export default function App(){
   async function loadMembership(){
    const client=supabase
    if(!client)return
-   const {data:{session}}=await client.auth.getSession()\n   const authUser=session?.user
+   const {data:{session}}=await client.auth.getSession()
+   const authUser=session?.user
    if(!authUser||cancelled)return
    const {data,error:membershipError}=await client.from('workspace_members').select('role,is_active').eq('user_id',authUser.id).maybeSingle()
    if(cancelled)return
