@@ -6,6 +6,7 @@ import type { Workbook, WorkbookCell, WorkbookColumn, WorkbookRow, WorkbookSourc
 import { addWorkbookColumn, addWorkbookRow, createWorkbook, saveCell } from './workbook-service'
 import RecordDetailModal from './RecordDetailModal'
 import ExcelJS from 'exceljs'
+import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 
 type Props = { client: SupabaseClient; spaceId: string }
 type RowSource = { label: string; url: string; source_type: string; note: string }
@@ -46,9 +47,11 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
 
   async function loadBooks() {
     setLoading(true);setError('')
+    if(!navigator.onLine){const cached=await readCached<Workbook[]>('books:'+spaceId);if(cached){setWorkbooks(cached);setActiveId(current=>cached.some(book=>book.id===current)?current:(cached[0]?.id??''))}setLoading(false);return}
     const {data,error:loadError}=await client.from('workbooks').select('id,name,description,template_key').eq('work_item_space_id',spaceId).order('sort_order').order('created_at')
-    if(loadError){setError(loadError.message);setLoading(false);return}
+    if(loadError){const cached=await readCached<Workbook[]>('books:'+spaceId);if(cached)setWorkbooks(cached);else setError(loadError.message);setLoading(false);return}
     const list=(data??[]) as Workbook[]
+    await cacheRecords('books:'+spaceId,list)
     setWorkbooks(list)
     setActiveId(current=>list.some(book=>book.id===current)?current:(list[0]?.id??''))
     setLoading(false)
@@ -57,14 +60,18 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function loadWorkbook(bookId:string) {
     if(!bookId)return
     setLoading(true);setError('')
+    if(!navigator.onLine){const cached=await readCached<{columns:WorkbookColumn[];rows:WorkbookRow[];cells:WorkbookCell[];sources:WorkbookSource[]}>('workbook:'+bookId);if(cached){setColumns(cached.columns);setRows(cached.rows);setCells(cached.cells);setSources(cached.sources)}setLoading(false);return}
     const [colResult,rowResult]=await Promise.all([
       client.from('workbook_columns').select('*').eq('workbook_id',bookId).order('sort_order'),
       client.from('workbook_rows').select('id,row_order').eq('workbook_id',bookId).order('row_order'),
     ])
     if(colResult.error||rowResult.error){setError(colResult.error?.message??rowResult.error?.message??'Chargement impossible');setLoading(false);return}
     const nextRows=(rowResult.data??[]) as WorkbookRow[]
-    setColumns((colResult.data??[]) as WorkbookColumn[])
+    const nextColumns=(colResult.data??[]) as WorkbookColumn[]
+    setColumns(nextColumns)
     setRows(nextRows)
+    let nextCells:WorkbookCell[]=[]
+    let nextSources:WorkbookSource[]=[]
     if(nextRows.length){
       const ids=nextRows.map(row=>row.id)
       const [cellResult,sourceResult]=await Promise.all([
@@ -72,13 +79,16 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
         client.from('workbook_row_sources').select('*').in('row_id',ids).order('created_at',{ascending:false}),
       ])
       if(cellResult.error||sourceResult.error){setError(cellResult.error?.message??sourceResult.error?.message??'Chargement des données impossible')}
-      setCells((cellResult.data??[]) as WorkbookCell[])
-      setSources((sourceResult.data??[]) as WorkbookSource[])
+      nextCells=(cellResult.data??[]) as WorkbookCell[]
+      nextSources=(sourceResult.data??[]) as WorkbookSource[]
+      setCells(nextCells)
+      setSources(nextSources)
     } else {setCells([]);setSources([])}
+    await cacheRecords('workbook:'+bookId,{columns:nextColumns,rows:nextRows,cells:nextCells,sources:nextSources})
     setLoading(false)
   }
 
-  useEffect(()=>{void loadBooks()},[spaceId])
+  useEffect(()=>{void loadBooks();const refresh=()=>void loadBooks();window.addEventListener('guw-pull',refresh);return()=>window.removeEventListener('guw-pull',refresh)},[spaceId])
   useEffect(()=>{if(activeId)void loadWorkbook(activeId);else{setColumns([]);setRows([]);setCells([]);setSources([])}},[activeId])
 
   async function makeWorkbook(event:FormEvent<HTMLFormElement>){
@@ -86,7 +96,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     setBusy(true);setError('')
     try{
       const id=await createWorkbook(client,spaceId,bookName.trim(),template)
-      setBookName('');setNewBook(false);await loadBooks();setActiveId(id)
+      setBookName('');setNewBook(false);const book={id,name:bookName.trim(),description:null,template_key:template};setWorkbooks(current=>[...current,book]);setActiveId(id);await cacheRecords('books:'+spaceId,[...workbooks,book]);if(navigator.onLine)await loadBooks()
     }catch(e){setError(e instanceof Error?e.message:'Création impossible')}
     setBusy(false)
   }
@@ -95,21 +105,23 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(!active)return
     const name=window.prompt('Nouveau nom du classeur',active.name)?.trim()
     if(!name||name===active.name)return
-    const {error:renameError}=await client.from('workbooks').update({name}).eq('id',active.id)
-    if(renameError)setError(renameError.message);else await loadBooks()
+    if(navigator.onLine){const {error:renameError}=await client.from('workbooks').update({name}).eq('id',active.id);if(renameError){setError(renameError.message);return}}
+    else await queueMutation({table:'workbooks',operation:'update',values:{name},filters:{id:active.id}})
+    setWorkbooks(current=>current.map(book=>book.id===active.id?{...book,name}:book));
   }
 
   async function renameColumn(column:WorkbookColumn){
     const name=window.prompt('Nom de la colonne',column.name)?.trim()
     if(!name||name===column.name)return
-    const {error:renameError}=await client.from('workbook_columns').update({name}).eq('id',column.id)
-    if(renameError)setError(renameError.message);else await loadWorkbook(activeId)
+    if(navigator.onLine){const {error:renameError}=await client.from('workbook_columns').update({name}).eq('id',column.id);if(renameError){setError(renameError.message);return}}
+    else await queueMutation({table:'workbook_columns',operation:'update',values:{name},filters:{id:column.id}})
+    setColumns(current=>current.map(item=>item.id===column.id?{...item,name}:item))
   }
 
   async function makeColumn(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(!activeId||!columnName.trim())return
     setBusy(true)
-    try{await addWorkbookColumn(client,activeId,columnName.trim(),columnType);setColumnName('');setNewColumn(false);await loadWorkbook(activeId)}
+    try{const added=await addWorkbookColumn(client,activeId,columnName.trim(),columnType);setColumnName('');setNewColumn(false);if(navigator.onLine)await loadWorkbook(activeId);else{const next=[...columns,added as WorkbookColumn];setColumns(next);await cacheRecords('workbook:'+activeId,{columns:next,rows,cells,sources})}}
     catch(e){setError(e instanceof Error?e.message:'Ajout impossible')}
     setBusy(false)
   }
@@ -117,7 +129,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function makeRow(){
     if(!activeId)return
     setBusy(true)
-    try{await addWorkbookRow(client,activeId,rows.length?Math.max(...rows.map(row=>row.row_order))+1:0);await loadWorkbook(activeId)}
+    try{const added=await addWorkbookRow(client,activeId,rows.length?Math.max(...rows.map(row=>row.row_order))+1:0);if(navigator.onLine)await loadWorkbook(activeId);else{const next=[...rows,added];setRows(next);await cacheRecords('workbook:'+activeId,{columns,rows:next,cells,sources})}}
     catch(e){setError(e instanceof Error?e.message:'Ajout impossible')}
     setBusy(false)
   }
@@ -125,30 +137,30 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   async function updateCell(rowId:string,columnId:string,value:string){
     try{
       await saveCell(client,rowId,columnId,value)
-      setCells(current=>{
-        const existing=current.find(cell=>cell.row_id===rowId&&cell.column_id===columnId)
-        if(existing)return current.map(cell=>cell===existing?{...cell,value}:cell)
-        return [...current,{id:rowId+'-'+columnId,row_id:rowId,column_id:columnId,value}]
-      })
+      const existing=cells.find(cell=>cell.row_id===rowId&&cell.column_id===columnId)
+      const next=existing?cells.map(cell=>cell===existing?{...cell,value}:cell):[...cells,{id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value}]
+      setCells(next);await cacheRecords('workbook:'+activeId,{columns,rows,cells:next,sources})
     }catch(e){setError(e instanceof Error?e.message:'Enregistrement impossible')}
   }
 
   async function addSource(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(!sourceRow||!sourceForm.label.trim())return
     setBusy(true)
-    const {error:insertError}=await client.from('workbook_row_sources').insert({
-      row_id:sourceRow.id,label:sourceForm.label.trim(),url:sourceForm.url.trim()||null,
-      source_type:sourceForm.source_type,note:sourceForm.note.trim()||null,
-    })
-    if(insertError)setError(insertError.message)
-    else {setSourceRow(null);setSourceForm({label:'',url:'',source_type:'reference',note:''});await loadWorkbook(activeId)}
+    const {data:{session}}=await client.auth.getSession()
+    const source={id:crypto.randomUUID(),row_id:sourceRow.id,label:sourceForm.label.trim(),url:sourceForm.url.trim()||null,source_type:sourceForm.source_type,note:sourceForm.note.trim()||null,created_by:session?.user.id,accessed_at:new Date().toISOString().slice(0,10)}
+    if(navigator.onLine){const {error:insertError}=await client.from('workbook_row_sources').insert(source);if(insertError)setError(insertError.message)}
+    else if(session?.user.id)await queueMutation({table:'workbook_row_sources',operation:'upsert',values:source})
+    else setError('Une première connexion en ligne est nécessaire.')
+    if(!error){const next=[...sources,source as WorkbookSource];setSources(next);await cacheRecords('workbook:'+activeId,{columns,rows,cells,sources:next});setSourceRow(null);setSourceForm({label:'',url:'',source_type:'reference',note:''})}
     setBusy(false)
   }
 
   async function deleteRow(row:WorkbookRow){
     if(!window.confirm('Supprimer cette ligne et ses sources ?'))return
-    const {error:deleteError}=await client.from('workbook_rows').delete().eq('id',row.id)
-    if(deleteError)setError(deleteError.message);else await loadWorkbook(activeId)
+    if(navigator.onLine){const {error:deleteError}=await client.from('workbook_rows').delete().eq('id',row.id);if(deleteError){setError(deleteError.message);return}}
+    else await queueMutation({table:'workbook_rows',operation:'delete',filters:{id:row.id}})
+    const nextRows=rows.filter(item=>item.id!==row.id);const nextCells=cells.filter(item=>item.row_id!==row.id);const nextSources=sources.filter(item=>item.row_id!==row.id)
+    setRows(nextRows);setCells(nextCells);setSources(nextSources);await cacheRecords('workbook:'+activeId,{columns,rows:nextRows,cells:nextCells,sources:nextSources})
   }
 
   async function exportWorkbook(){
@@ -184,14 +196,14 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
         if(!row.some(value=>value.trim()))continue
         const rowId=crypto.randomUUID()
         const payload={id:rowId,workbook_id:active.id,row_order:rows.length+rowIndex}
-        const {error:rowError}=await client.from('workbook_rows').insert(payload)
-        if(rowError)throw rowError
+        if(navigator.onLine){const {error:rowError}=await client.from('workbook_rows').insert({...payload,created_by:(await client.auth.getSession()).data.session?.user.id});if(rowError)throw rowError}
+        else await queueMutation({table:'workbook_rows',operation:'upsert',values:{...payload,created_by:(await client.auth.getSession()).data.session?.user.id}})
         for(const item of valid){
           const value=row[item.index]??''
           if(!value)continue
           const cell={id:crypto.randomUUID(),row_id:rowId,column_id:item.column.id,value}
-          const {error:cellError}=await client.from('workbook_cells').upsert(cell,{onConflict:'row_id,column_id'})
-          if(cellError)throw cellError
+          if(navigator.onLine){const {error:cellError}=await client.from('workbook_cells').upsert(cell,{onConflict:'row_id,column_id'});if(cellError)throw cellError}
+          else await queueMutation({table:'workbook_cells',operation:'upsert',values:cell,onConflict:'row_id,column_id'})
         }
       }
       await loadWorkbook(active.id)
