@@ -64,6 +64,7 @@ export async function addWorkbookColumn(
   const { error } = await client.from('workbook_columns').insert({
     workbook_id: workbookId, name, column_key: uniqueKey, data_type: type,
     sort_order: (existing?.length ?? 0) + 100,
+    options: type === 'select' ? ['À examiner','En cours','Terminé'] : [],
   })
   if (error) throw error
 }
