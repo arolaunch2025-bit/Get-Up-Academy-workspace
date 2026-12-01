@@ -17,4 +17,4 @@ Projet : uezowcgjenhblbjcghsf (get-up workspace, eu-west-1).
 
 **Attention :** le SQL source de la migration initiale doit encore être récupéré par `supabase db pull` et réconcilié dans le dépôt. Voir `supabase/migrations/README.md`. Ne pas lancer les migrations CLI depuis ce dépôt avant cette réconciliation.
 
-Aucune seconde migration n'a été appliquée. Voir INITIAL_ADMIN.md pour l'amorçage du premier administrateur.
+Deux migrations sont maintenant enregistrées :\n- 20261201140510 — workspace_core_schema (schéma initial)\n- 20261201140954 — workspace_members_policy_cleanup (regroupement des politiques SELECT des membres)\n\nVoir INITIAL_ADMIN.md pour l'amorçage du premier administrateur.
