@@ -7,7 +7,7 @@ import WorkbooksTable from './WorkbooksTable'
 import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 
 type Props={client:SupabaseClient;item:WorkItem;onBack:()=>void;onChanged:(item:WorkItem)=>void}
-type Space={id:string;overview:string|null;working_notes:string|null}
+type Space={id:string;overview:string|null;working_notes:string|null;updated_at?:string}
 type TeamMember={user_id:string;display_name:string}
 
 const statusOptions=[['todo','À faire'],['in_progress','En cours'],['blocked','Bloqué'],['review','À vérifier'],['done','Terminé']] as const
@@ -28,10 +28,10 @@ export default function WorkItemDetail({client,item,onBack,onChanged}:Props){
    setLoading(true)
    const cached=await readCached<Space>('work-space:'+item.id)
    if(!navigator.onLine){
-    const local=cached??{id:item.id,overview:null,working_notes:null}
+    const local=cached??{id:item.id,overview:null,working_notes:null,updated_at:new Date().toISOString()}
     setSpace(local);setOverview(local.overview??'');setNotes(local.working_notes??'');setLoading(false);return
    }
-   const {data,error}=await client.from('work_item_spaces').select('id,overview,working_notes').eq('work_item_id',item.id).maybeSingle()
+   const {data,error}=await client.from('work_item_spaces').select('id,overview,working_notes,updated_at').eq('work_item_id',item.id).maybeSingle()
    if(cancelled)return
    if(error){if(cached){setSpace(cached);setOverview(cached.overview??'');setNotes(cached.working_notes??'')}else setMessage(error.message);setLoading(false);return}
    if(data){const current=data as Space;setSpace(current);setOverview(current.overview??'');setNotes(current.working_notes??'');await cacheRecords('work-space:'+item.id,current)}
@@ -67,7 +67,7 @@ export default function WorkItemDetail({client,item,onBack,onChanged}:Props){
   setSaving(true);setMessage('')
   const values={overview,working_notes:notes}
   if(navigator.onLine){const {error}=await client.from('work_item_spaces').update(values).eq('id',space.id);if(error){setMessage(error.message);setSaving(false);return}}
-  else await queueMutation({table:'work_item_spaces',operation:'update',values,filters:{id:space.id}})
+  else await queueMutation({table:'work_item_spaces',operation:'update',values:{...values,updated_at:new Date().toISOString()},filters:{id:space.id},expectedUpdatedAt:space.id===item.id?undefined:space.updated_at})
   const updated={...space,...values};setSpace(updated);await cacheRecords('work-space:'+item.id,updated);setMessage(navigator.onLine?'Modifications enregistrées.':'Enregistré sur cet appareil. En attente de synchronisation.')
   setSaving(false)
  }
@@ -75,14 +75,14 @@ export default function WorkItemDetail({client,item,onBack,onChanged}:Props){
  async function updateItem(field:'status'|'priority'|'due_at',value:string){
   const values={[field]:value||null}
   if(navigator.onLine){const {error}=await client.from('work_items').update(values).eq('id',item.id);if(error){setMessage(error.message);return}}
-  else await queueMutation({table:'work_items',operation:'update',values,filters:{id:item.id}})
+  else await queueMutation({table:'work_items',operation:'update',values,filters:{id:item.id},expectedUpdatedAt:item.updated_at})
   onChanged({...item,[field]:value} as WorkItem)
  }
 
  async function assignMember(value:string){
   const assignee_id=value||null
   if(navigator.onLine){const {error}=await client.from('work_items').update({assignee_id}).eq('id',item.id);if(error){setMessage(error.message);return}}
-  else await queueMutation({table:'work_items',operation:'update',values:{assignee_id},filters:{id:item.id}})
+  else await queueMutation({table:'work_items',operation:'update',values:{assignee_id},filters:{id:item.id},expectedUpdatedAt:item.updated_at})
   onChanged({...item,assignee_id})
  }
 
