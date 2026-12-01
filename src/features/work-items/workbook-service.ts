@@ -29,7 +29,8 @@ export async function createWorkbook(client:SupabaseClient,spaceId:string,name:s
  const userId=await currentUserId(client)
  if(!userId)throw new Error('Une première connexion en ligne est nécessaire avant le travail hors connexion.')
  const id=crypto.randomUUID()
- const now=new Date().toISOString()\n const payload={id,work_item_space_id:spaceId,name,template_key:template,created_by:userId,created_at:now,updated_at:now}
+ const now=new Date().toISOString()
+ const payload={id,work_item_space_id:spaceId,name,template_key:template,created_by:userId,created_at:now,updated_at:now}
  if(navigator.onLine){
   const {error}=await client.from('workbooks').insert(payload)
   if(error)throw error
@@ -49,7 +50,8 @@ export async function addWorkbookColumn(client:SupabaseClient,workbookId:string,
  let existing:{column_key:string}[]=[]
  if(navigator.onLine){const {data}=await client.from('workbook_columns').select('column_key').eq('workbook_id',workbookId).like('column_key',key+'%');existing=data??[]}
  const uniqueKey=existing.some(c=>c.column_key===key)?key+'_'+crypto.randomUUID().slice(0,8):key
- const now=new Date().toISOString()\n const payload={id:crypto.randomUUID(),workbook_id:workbookId,name,column_key:uniqueKey,data_type:type,sort_order:existing.length+100,options:type==='select'?['À examiner','En cours','Terminé']:[],created_at:now,updated_at:now}
+ const now=new Date().toISOString()
+ const payload={id:crypto.randomUUID(),workbook_id:workbookId,name,column_key:uniqueKey,data_type:type,sort_order:existing.length+100,options:type==='select'?['À examiner','En cours','Terminé']:[],created_at:now,updated_at:now}
  if(navigator.onLine){const {error}=await client.from('workbook_columns').insert(payload);if(error)throw error}
  else await queueMutation({table:'workbook_columns',operation:'upsert',values:payload})
  return payload
@@ -64,7 +66,8 @@ export async function addWorkbookRow(client:SupabaseClient,workbookId:string,nex
 }
 export async function saveCell(client:SupabaseClient,rowId:string,columnId:string,value:unknown,existing?:{id:string;updated_at?:string}){
  const userId=await currentUserId(client)
- const now=new Date().toISOString()\n const payload={id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value:value===''?null:value,updated_by:userId,updated_at:now}
+ const now=new Date().toISOString()
+ const payload={id:crypto.randomUUID(),row_id:rowId,column_id:columnId,value:value===''?null:value,updated_by:userId,updated_at:now}
  if(navigator.onLine){const {error}=await client.from('workbook_cells').upsert(payload,{onConflict:'row_id,column_id'});if(error)throw error}
  else if(existing?.id)await queueMutation({table:'workbook_cells',operation:'update',values:{value:payload.value,updated_by:userId,updated_at:new Date().toISOString()},filters:{id:existing.id},expectedUpdatedAt:existing.updated_at})
  else await queueMutation({table:'workbook_cells',operation:'upsert',values:payload,onConflict:'row_id,column_id'})
