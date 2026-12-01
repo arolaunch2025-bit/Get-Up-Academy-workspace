@@ -46,6 +46,22 @@ export default function WorkItemDetail({client,item,onBack,onChanged}:Props){
   return()=>{cancelled=true}
  },[client,item.id])
 
+ useEffect(()=>{
+  let cancelled=false
+  async function loadTeam(){
+   const cached=await readCached<TeamMember[]>('workspace-team')
+   if(!navigator.onLine){if(cached)setTeam(cached);return}
+   const {data:members}=await client.from('workspace_members').select('user_id').eq('is_active',true)
+   if(!members?.length)return
+   const {data:profiles}=await client.from('profiles').select('user_id,display_name').in('user_id',members.map(member=>member.user_id))
+   if(cancelled)return
+   const list=(profiles??[]).map(profile=>({user_id:profile.user_id,display_name:profile.display_name??'Collaborateur'}))
+   setTeam(list);await cacheRecords('workspace-team',list)
+  }
+  void loadTeam()
+  return()=>{cancelled=true}
+ },[client])
+
  async function saveSpace(){
   if(!space)return
   setSaving(true);setMessage('')
