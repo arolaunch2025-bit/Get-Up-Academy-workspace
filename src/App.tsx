@@ -4,6 +4,8 @@ import LoginPage from './LoginPage'
 import WorkItemsPage from './features/work-items/WorkItemsPage'
 import SyncStatus from './components/SyncStatus'
 import { configureSync } from './lib/sync-engine'
+if(supabase)configureSync(supabase)
+
 import { LayoutDashboard,Search,Library,GraduationCap,MessageSquare,Handshake,FolderKanban,ShieldCheck,FileText,LogOut,Menu,X,ArrowUpRight } from 'lucide-react'
 
 const spaces=[
@@ -48,8 +50,12 @@ export default function App(){
    if(!authUser||cancelled)return
    const {data,error:membershipError}=await client.from('workspace_members').select('role,is_active').eq('user_id',authUser.id).maybeSingle()
    if(cancelled)return
-   if(membershipError){setError(membershipError.message);setMember(false);return}
+   if(membershipError){
+    if(!navigator.onLine&&localStorage.getItem('guw-member-active')==='true'){setMember(true);setRole(localStorage.getItem('guw-member-role')??'member');return}
+    setError(membershipError.message);setMember(false);return
+   }
    setMember(!!data?.is_active);setRole(data?.role??'')
+   localStorage.setItem('guw-member-active',String(!!data?.is_active));localStorage.setItem('guw-member-role',data?.role??'member')
   }
   void loadMembership()
   return()=>{cancelled=true}
