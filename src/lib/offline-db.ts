@@ -6,6 +6,7 @@ export type PendingMutation = {
  filters?: Record<string, string>
  createdAt: string
  attempts: number
+ onConflict?: string
 }
 const DB_NAME='get-up-workspace-local'
 const DB_VERSION=1
@@ -81,7 +82,7 @@ export async function flushOutbox(client:{from:(table:string)=>any}):Promise<{se
  const queue=await pendingMutations()
  for(const item of queue){
   let query:any=client.from(item.table)
-  if(item.operation==='upsert')query=query.upsert(item.values)
+  if(item.operation==='upsert')query=query.upsert(item.values,item.onConflict?{onConflict:item.onConflict}:undefined)
   if(item.operation==='update'){
    query=query.update(item.values)
    for(const [key,value] of Object.entries(item.filters??{}))query=query.eq(key,value)
