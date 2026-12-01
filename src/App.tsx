@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import LoginPage from './LoginPage'
 import WorkItemsPage from './features/work-items/WorkItemsPage'
+import SyncStatus from './components/SyncStatus'
+import { configureSync } from './lib/sync-engine'
 import { LayoutDashboard,Search,Library,GraduationCap,MessageSquare,Handshake,FolderKanban,ShieldCheck,FileText,LogOut,Menu,X,ArrowUpRight } from 'lucide-react'
 
 const spaces=[
@@ -84,7 +86,7 @@ export default function App(){
    <div className="sidefoot"><span>Ensemble, construisons le savoir.</span><button onClick={()=>void logout()}><LogOut/>Se déconnecter</button></div>
   </aside>
   <main>
-   <header><button className="hamb" onClick={()=>setMobile(true)}><Menu/></button><div className="breadcrumb">Get-Up Academy <span>/</span> {current?.[1]??'Vue générale'}</div><div className="header-right"><div className="identity"><b>{user.split('@')[0]}</b><small>{role==='admin'?'Administrateur':'Collaborateur'}</small></div></div></header>
+   <header><button className="hamb" onClick={()=>setMobile(true)}><Menu/></button><div className="breadcrumb">Get-Up Academy <span>/</span> {current?.[1]??'Vue générale'}</div><div className="header-right"><SyncStatus/><div className="identity"><b>{user.split('@')[0]}</b><small>{role==='admin'?'Administrateur':'Collaborateur'}</small></div></div></header>
    <section className="content">
     {section==='overview'?<div className="overview-page">
       <div className="heading"><div><small className="eyebrow">TABLEAU DE BORD</small><h1>Bonjour et bienvenue.</h1><p>Un espace pour faire avancer les recherches et construire concrètement Get-Up Academy.</p></div></div>
