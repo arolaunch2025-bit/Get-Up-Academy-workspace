@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Plus, Search, FolderKanban, ArrowUpRight, CalendarDays } from 'lucide-react'
 import type { WorkItem } from './types'
 import WorkItemDetail from './WorkItemDetail'
+import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 
 type Props={client:SupabaseClient;moduleKey?:string;moduleName?:string}
 const labels:Record<string,string>={todo:'À faire',in_progress:'En cours',blocked:'Bloquée',review:'À vérifier',done:'Terminée',cancelled:'Annulée'}
@@ -31,18 +32,23 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
   else setItems((data??[]) as WorkItem[])
   setLoading(false)
  }
- useEffect(()=>{void load()},[client,moduleKey])
+ useEffect(()=>{void load();const refresh=()=>void load();window.addEventListener('guw-pull',refresh);return()=>window.removeEventListener('guw-pull',refresh)},[client,moduleKey])
  const filtered=useMemo(()=>items.filter(item=>item.title.toLowerCase().includes(search.toLowerCase())||(item.description??'').toLowerCase().includes(search.toLowerCase())),[items,search])
 
  async function create(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!title.trim())return
   setSaving(true);setError('')
-  const {data,error:createError}=await client.from('work_items').insert({
-   title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',
-   priority,due_at:dueAt||null,
-  }).select('id,title,description,module_key,status,priority,due_at').single()
-  if(createError)setError(createError.message)
-  else if(data){const item=data as WorkItem;setItems(current=>[item,...current]);setSelected(item);setShowCreate(false);setTitle('');setDescription('');setPriority('normal');setDueAt('')}
+  const {data:{user}}=await client.auth.getSession()
+  const item:WorkItem={id:crypto.randomUUID(),title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',status:'todo',priority,due_at:dueAt||null}
+  const payload={...item,created_by:user?.id}
+  if(navigator.onLine){
+   const {data,error:createError}=await client.from('work_items').insert(payload).select('id,title,description,module_key,status,priority,due_at').single()
+   if(createError)setError(createError.message)
+   else if(data){const saved=data as WorkItem;setItems(current=>[saved,...current]);setSelected(saved);setShowCreate(false);setTitle('');setDescription('');setPriority('normal');setDueAt('')}
+  }else{
+   if(!user){setError('Connecte-toi au moins une fois en ligne pour créer des missions hors connexion.')}
+   else{await queueMutation({table:'work_items',operation:'upsert',values:payload});setItems(current=>[item,...current]);await cacheRecords('work-items:'+(moduleKey??'all'),[item,...items]);setSelected(item);setShowCreate(false);setTitle('');setDescription('');setPriority('normal');setDueAt('')}
+  }
   setSaving(false)
  }
  if(selected)return <WorkItemDetail client={client} item={selected} onBack={()=>{setSelected(null);void load()}} onChanged={updated=>{setSelected(updated);setItems(current=>current.map(item=>item.id===updated.id?updated:item))}}/>
