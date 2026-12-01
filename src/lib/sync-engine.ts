@@ -8,7 +8,7 @@ let running=false
 function publish(next:Partial<SyncSnapshot>){state={...state,...next,online:navigator.onLine};listeners.forEach(fn=>fn(state))}
 export function getSyncSnapshot(){return state}
 export function subscribeSync(fn:(state:SyncSnapshot)=>void){listeners.add(fn);fn(state);return()=>{listeners.delete(fn)}}
-export function configureSync(client:SupabaseClient){clientRef=client;void refreshPending()}
+export function configureSync(client:SupabaseClient){clientRef=client;void client.auth.getSession().then(()=>syncNow()).catch(()=>refreshPending())}
 async function refreshPending(){const pending=await pendingMutations();publish({pending:pending.length})}
 export async function syncNow(){
  if(!clientRef||!navigator.onLine||running)return
