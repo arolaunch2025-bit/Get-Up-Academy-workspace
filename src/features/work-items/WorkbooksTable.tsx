@@ -81,6 +81,21 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     setBusy(false)
   }
 
+  async function renameWorkbook(){
+    if(!active)return
+    const name=window.prompt('Nouveau nom du classeur',active.name)?.trim()
+    if(!name||name===active.name)return
+    const {error:renameError}=await client.from('workbooks').update({name}).eq('id',active.id)
+    if(renameError)setError(renameError.message);else await loadBooks()
+  }
+
+  async function renameColumn(column:WorkbookColumn){
+    const name=window.prompt('Nom de la colonne',column.name)?.trim()
+    if(!name||name===column.name)return
+    const {error:renameError}=await client.from('workbook_columns').update({name}).eq('id',column.id)
+    if(renameError)setError(renameError.message);else await loadWorkbook(activeId)
+  }
+
   async function makeColumn(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(!activeId||!columnName.trim())return
     setBusy(true)
@@ -137,8 +152,8 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     <div className="workbooks-heading"><div><h2>Classeurs de travail</h2><p>Des tableaux structurés pour collecter, comparer et documenter les informations.</p></div><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Nouveau classeur</button></div>
     {workbooks.length>0&&<div className="workbook-tabs">{workbooks.map(book=><button key={book.id} className={book.id===activeId?'selected':''} onClick={()=>setActiveId(book.id)}>{book.template_key==='people_directory'?<Users/>:book.template_key==='research_register'?<BookOpen/>:<Table2/>}{book.name}</button>)}</div>}
     {loading?<div className="workbook-empty">Chargement du classeur…</div>:!active?<div className="workbook-empty"><Table2/><b>Aucun classeur pour cette mission</b><span>Crée un tableau vide ou pars d'un modèle adapté à ta recherche.</span><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Créer un classeur</button></div>:<>
-      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s)</span></div><div><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Ajouter une colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ajouter une ligne</button></div></div>
-      {columns.length===0?<div className="workbook-empty">Ce classeur est vide. Ajoute les colonnes dont tu as besoin.</div>:<div className="sheet-scroll"><table className="sheet"><thead><tr><th className="row-number">#</th>{columns.map(col=><th key={col.id} style={{minWidth:col.width_px}}>{col.name}{col.is_required&&<i> *</i>}</th>)}<th className="source-head">Sources</th><th className="actions-head"></th></tr></thead><tbody>
+      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s) · <button className="text-action" onClick={()=>void renameWorkbook()}>Renommer</button></span></div><div><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Ajouter une colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ajouter une ligne</button></div></div>
+      {columns.length===0?<div className="workbook-empty">Ce classeur est vide. Ajoute les colonnes dont tu as besoin.</div>:<div className="sheet-scroll"><table className="sheet"><thead><tr><th className="row-number">#</th>{columns.map(col=><th key={col.id} style={{minWidth:col.width_px}}><button className="column-title" title="Double-cliquer pour renommer" onDoubleClick={()=>void renameColumn(col)}>{col.name}{col.is_required&&<i> *</i>}</button></th>)}<th className="source-head">Sources</th><th className="actions-head"></th></tr></thead><tbody>
         {rows.map((row,index)=><tr key={row.id}><td className="row-number">{index+1}</td>{columns.map(col=><td key={col.id}>{col.data_type==='select'?<select aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}}><option value="">Choisir…</option>{(col.options??[]).map(option=><option key={option} value={option}>{option}</option>)}</select>:col.data_type==='long_text'?<textarea aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>:<input aria-label={col.name+' ligne '+(index+1)} type={col.data_type==='date'?'date':col.data_type==='number'?'number':col.data_type==='email'?'email':col.data_type==='url'?'url':'text'} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>}</td>)}<td><button className="source-button" onClick={()=>setSourceRow(row)}><Link2/> {sources.filter(source=>source.row_id===row.id).length} source(s)</button></td><td><button className="icon-button" title="Supprimer la ligne" onClick={()=>void deleteRow(row)}><Trash2/></button></td></tr>)}
         {rows.length===0&&<tr><td colSpan={columns.length+3} className="no-rows">Aucune entrée. Clique sur « Ajouter une ligne » pour commencer.</td></tr>}
       </tbody></table></div>}
