@@ -20,3 +20,6 @@ Projet : uezowcgjenhblbjcghsf (get-up workspace, eu-west-1).
 Deux migrations sont maintenant enregistrées :\n- 20261201140510 — workspace_core_schema (schéma initial)\n- 20261201140954 — workspace_members_policy_cleanup (regroupement des politiques SELECT des membres)
 - 20261201141019 — workspace_approval_guard (historique de la première règle de validation, désormais retirée)\n- 20261201152313 — simplify_workspace_onboarding (inscription automatique, rattrapage des comptes existants et collaboration simplifiée)
 - 20261201152507 — simplify_workspace_storage_access (gestion des fichiers partagés par les membres)\n\nVoir INITIAL_ADMIN.md pour l'amorçage du premier administrateur.
+
+- 20261201153259 — work_item_workspaces_and_workbooks (espaces de mission, classeurs, colonnes, lignes, cellules et sources)
+- 20261201154022 — workbook_cell_integrity_guard (cohérence entre les lignes et les colonnes d'un classeur)
