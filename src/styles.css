@@ -10,3 +10,7 @@
 .login-input svg{width:16px;height:16px;flex-shrink:0}
 .login-input input{border:0!important;outline:0;width:100%;padding:12px 0!important;margin:0!important;background:transparent}
 .primary:disabled{opacity:.65;cursor:wait}
+
+.auth-links{display:flex;justify-content:space-between;gap:12px;margin-top:16px;flex-wrap:wrap}
+.auth-links button{border:0;background:transparent;color:var(--blue);font-size:13px;padding:5px 0;cursor:pointer}
+.auth-notice{background:#edf7f0;color:#25633d;border:1px solid #cce7d4;border-radius:6px;padding:10px 12px;font-size:13px}
