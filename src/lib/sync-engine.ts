@@ -18,7 +18,8 @@ export async function syncNow(){
   const result=await flushOutbox(clientRef)
   await refreshPending()
   if(result.error){publish({error:'Synchronisation interrompue : '+result.error});return}
-  // Pull is intentionally explicit in each feature after the push phase succeeds.
+  // Pull cached feature collections only after all pending writes have been accepted.
+  window.dispatchEvent(new Event('guw-pull'))
   const stamp=new Date().toISOString();localStorage.setItem('guw-last-sync',stamp)
   publish({lastSync:stamp})
  }catch(error){publish({error:error instanceof Error?error.message:'Synchronisation impossible'})}
