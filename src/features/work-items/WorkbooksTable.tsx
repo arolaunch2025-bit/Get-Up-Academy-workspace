@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Plus, Table2, Users, BookOpen, ExternalLink, Link2, Trash2, X, Save, Search } from 'lucide-react'
+import { Plus, Table2, Users, BookOpen, ExternalLink, Link2, Trash2, X, Save, Search, FileText, Download, Upload } from 'lucide-react'
 import type { Workbook, WorkbookCell, WorkbookColumn, WorkbookRow, WorkbookSource } from './types'
 import { addWorkbookColumn, addWorkbookRow, createWorkbook, saveCell } from './workbook-service'
+import RecordDetailModal from './RecordDetailModal'
+import ExcelJS from 'exceljs'
 
 type Props = { client: SupabaseClient; spaceId: string }
 type RowSource = { label: string; url: string; source_type: string; note: string }
@@ -25,6 +27,8 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   const [columnName,setColumnName]=useState('')
   const [columnType,setColumnType]=useState('text')
   const [rowQuery,setRowQuery]=useState('')
+  const [selectedRow,setSelectedRow]=useState<WorkbookRow|null>(null)
+  const [importing,setImporting]=useState(false)
   const [sourceRow,setSourceRow]=useState<WorkbookRow|null>(null)
   const [sourceForm,setSourceForm]=useState<RowSource>({label:'',url:'',source_type:'reference',note:''})
 
@@ -147,6 +151,54 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(deleteError)setError(deleteError.message);else await loadWorkbook(activeId)
   }
 
+  async function exportWorkbook(){
+    if(!active)return
+    const workbook=new ExcelJS.Workbook()
+    const sheet=workbook.addWorksheet(active.name.slice(0,31))
+    sheet.addRow(columns.map(column=>column.name))
+    rows.forEach(row=>sheet.addRow(columns.map(column=>displayValue(row.id,column))))
+    const buffer=await workbook.xlsx.writeBuffer()
+    const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
+    const anchor=document.createElement('a');anchor.href=url;anchor.download=(active.name||'classeur')+'.xlsx';anchor.click();URL.revokeObjectURL(url)
+  }
+
+  async function importWorkbook(file:File){
+    if(!active)return
+    setImporting(true);setError('')
+    try{
+      let matrix:string[][]=[]
+      if(file.name.toLowerCase().endsWith('.csv')){
+        const text=await file.text();matrix=parseCsv(text)
+      }else{
+        const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await file.arrayBuffer())
+        const sheet=workbook.worksheets[0]
+        if(sheet)sheet.eachRow({includeEmpty:false},row=>matrix.push(row.values.slice(1).map(value=>String(value??''))))
+      }
+      if(matrix.length<2)throw new Error('Le fichier doit contenir une ligne d’en-têtes et au moins une fiche.')
+      const headers=matrix[0].map(value=>value.trim().toLowerCase())
+      const mapped=columns.map(column=>headers.indexOf(column.name.trim().toLowerCase()))
+      const valid=mapped.map((index,columnIndex)=>({index,column:columns[columnIndex]})).filter(item=>item.index>=0)
+      if(!valid.length)throw new Error('Aucune colonne du fichier ne correspond aux colonnes de ce classeur.')
+      for(let rowIndex=1;rowIndex<matrix.length;rowIndex++){
+        const row=matrix[rowIndex]
+        if(!row.some(value=>value.trim()))continue
+        const rowId=crypto.randomUUID()
+        const payload={id:rowId,workbook_id:active.id,row_order:rows.length+rowIndex}
+        const {error:rowError}=await client.from('workbook_rows').insert(payload)
+        if(rowError)throw rowError
+        for(const item of valid){
+          const value=row[item.index]??''
+          if(!value)continue
+          const cell={id:crypto.randomUUID(),row_id:rowId,column_id:item.column.id,value}
+          const {error:cellError}=await client.from('workbook_cells').upsert(cell,{onConflict:'row_id,column_id'})
+          if(cellError)throw cellError
+        }
+      }
+      await loadWorkbook(active.id)
+    }catch(error){setError(error instanceof Error?error.message:'Import impossible')}
+    setImporting(false)
+  }
+
   function displayValue(rowId:string,col:WorkbookColumn){
     return displayCellText(cellMap.get(rowId+'|'+col.id))
   }
@@ -155,9 +207,9 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     <div className="workbooks-heading"><div><h2>Classeurs de travail</h2><p>Des tableaux structurés pour collecter, comparer et documenter les informations.</p></div><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Nouveau classeur</button></div>
     {workbooks.length>0&&<div className="workbook-tabs">{workbooks.map(book=><button key={book.id} className={book.id===activeId?'selected':''} onClick={()=>setActiveId(book.id)}>{book.template_key==='people_directory'?<Users/>:book.template_key==='research_register'?<BookOpen/>:<Table2/>}{book.name}</button>)}</div>}
     {loading?<div className="workbook-empty">Chargement du classeur…</div>:!active?<div className="workbook-empty"><Table2/><b>Aucun classeur pour cette mission</b><span>Crée un tableau vide ou pars d'un modèle adapté à ta recherche.</span><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Créer un classeur</button></div>:<>
-      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s) · <button className="text-action" onClick={()=>void renameWorkbook()}>Renommer</button></span></div><div><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Ajouter une colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ajouter une ligne</button></div></div>
+      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s) · <button className="text-action" onClick={()=>void renameWorkbook()}>Renommer</button></span></div><div className="workbook-actions"><button className="secondary" onClick={()=>void exportWorkbook()}><Download/>Exporter</button><label className="secondary import-label"><Upload/>Importer<input type="file" accept=".xlsx,.csv" disabled={importing} onChange={event=>{const file=event.target.files?.[0];if(file)void importWorkbook(file);event.target.value=''}}/></label><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ligne</button></div></div>
       {columns.length===0?<div className="workbook-empty">Ce classeur est vide. Ajoute les colonnes dont tu as besoin.</div>:<> <div className="sheet-search"><Search/><input value={rowQuery} onChange={e=>setRowQuery(e.target.value)} placeholder="Rechercher dans ce classeur…"/><span>{visibleRows.length} / {rows.length}</span></div><div className="sheet-scroll"><table className="sheet"><thead><tr><th className="row-number">#</th>{columns.map(col=><th key={col.id} style={{minWidth:col.width_px}}><button className="column-title" title="Double-cliquer pour renommer" onDoubleClick={()=>void renameColumn(col)}>{col.name}{col.is_required&&<i> *</i>}</button></th>)}<th className="source-head">Sources</th><th className="actions-head"></th></tr></thead><tbody>
-        {visibleRows.map((row,index)=><tr key={row.id}><td className="row-number">{index+1}</td>{columns.map(col=><td key={col.id}>{col.data_type==='select'?<select aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}}><option value="">Choisir…</option>{(col.options??[]).map(option=><option key={option} value={option}>{option}</option>)}</select>:col.data_type==='long_text'?<textarea aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>:<input aria-label={col.name+' ligne '+(index+1)} type={col.data_type==='date'?'date':col.data_type==='number'?'number':col.data_type==='email'?'email':col.data_type==='url'?'url':'text'} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>}</td>)}<td><button className="source-button" onClick={()=>setSourceRow(row)}><Link2/> {sources.filter(source=>source.row_id===row.id).length} source(s)</button></td><td><button className="icon-button" title="Supprimer la ligne" onClick={()=>void deleteRow(row)}><Trash2/></button></td></tr>)}
+        {visibleRows.map((row,index)=><tr key={row.id}><td className="row-number">{index+1}</td>{columns.map(col=><td key={col.id}>{col.data_type==='select'?<select aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}}><option value="">Choisir…</option>{(col.options??[]).map(option=><option key={option} value={option}>{option}</option>)}</select>:col.data_type==='long_text'?<textarea aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>:<input aria-label={col.name+' ligne '+(index+1)} type={col.data_type==='date'?'date':col.data_type==='number'?'number':col.data_type==='email'?'email':col.data_type==='url'?'url':'text'} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>}</td>)}<td><button className="source-button" onClick={()=>setSourceRow(row)}><Link2/> {sources.filter(source=>source.row_id===row.id).length} source(s)</button></td><td className="row-actions"><button className="icon-button" title="Ouvrir la fiche" onClick={()=>setSelectedRow(row)}><FileText/></button><button className="icon-button" title="Supprimer la ligne" onClick={()=>void deleteRow(row)}><Trash2/></button></td></tr>)}
         {visibleRows.length===0&&<tr><td colSpan={columns.length+3} className="no-rows">Aucune entrée. Clique sur « Ajouter une ligne » pour commencer.</td></tr>}
       </tbody></table></div></>}
       <p className="sheet-hint">Les modifications d'une cellule sont enregistrées lorsque tu quittes le champ. Les sources restent attachées à chaque fiche.</p>
@@ -165,6 +217,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     {error&&<div className="workbook-error" role="alert">{error}<button onClick={()=>setError('')}>Fermer</button></div>}
     {newBook&&<div className="overlay" onClick={()=>setNewBook(false)}><form className="dialog" onSubmit={makeWorkbook} onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Nouveau classeur</h2><button type="button" onClick={()=>setNewBook(false)}><X/></button></div><label>Nom du classeur<input autoFocus value={bookName} onChange={e=>setBookName(e.target.value)} placeholder="Ex. Répertoire des artisans" required/></label><label>Modèle<select value={template} onChange={e=>setTemplate(e.target.value as typeof template)}><option value="people_directory">Répertoire de personnes</option><option value="research_register">Registre de recherche</option><option value="custom">Tableau vierge</option></select></label><p className="dialog-note">Tu pourras ajouter, modifier et organiser les colonnes après la création.</p><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setNewBook(false)}>Annuler</button><button className="primary" disabled={busy}>{busy?'Création…':'Créer le classeur'}</button></div></form></div>}
     {newColumn&&<div className="overlay" onClick={()=>setNewColumn(false)}><form className="dialog" onSubmit={makeColumn} onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Ajouter une colonne</h2><button type="button" onClick={()=>setNewColumn(false)}><X/></button></div><label>Nom de la colonne<input autoFocus value={columnName} onChange={e=>setColumnName(e.target.value)} placeholder="Ex. Année d'expérience" required/></label><label>Type de donnée<select value={columnType} onChange={e=>setColumnType(e.target.value)}><option value="text">Texte court</option><option value="long_text">Texte long</option><option value="url">Lien web</option><option value="email">E-mail</option><option value="phone">Téléphone</option><option value="number">Nombre</option><option value="date">Date</option><option value="select">Liste de choix</option></select></label><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setNewColumn(false)}>Annuler</button><button className="primary" disabled={busy}>Ajouter</button></div></form></div>}
+    {selectedRow&&<RecordDetailModal client={client} rowId={selectedRow.id} columns={columns} values={Object.fromEntries(columns.map(column=>[column.column_key,displayValue(selectedRow.id,column)]))} sources={sources.filter(source=>source.row_id===selectedRow.id)} onClose={()=>setSelectedRow(null)}/>}
     {sourceRow&&<div className="overlay" onClick={()=>setSourceRow(null)}><div className="dialog source-dialog" onClick={e=>e.stopPropagation()}><div className="dialogtop"><h2>Sources de cette fiche</h2><button type="button" onClick={()=>setSourceRow(null)}><X/></button></div><div className="source-list">{sources.filter(source=>source.row_id===sourceRow.id).map(source=><div key={source.id}><b>{source.label}</b>{source.url&&<a href={source.url} target="_blank" rel="noreferrer">{source.url}<ExternalLink/></a>}{source.note&&<p>{source.note}</p>}</div>)}</div><form onSubmit={addSource}><label>Nom de la source<input value={sourceForm.label} onChange={e=>setSourceForm({...sourceForm,label:e.target.value})} required placeholder="Ex. Page Facebook officielle"/></label><label>Lien URL<input type="url" value={sourceForm.url} onChange={e=>setSourceForm({...sourceForm,url:e.target.value})} placeholder="https://…"/></label><label>Type<select value={sourceForm.source_type} onChange={e=>setSourceForm({...sourceForm,source_type:e.target.value})}><option value="reference">Référence</option><option value="primary">Source primaire</option><option value="social_profile">Profil social</option><option value="website">Site web</option><option value="directory">Annuaire</option><option value="other">Autre</option></select></label><label>Note<textarea value={sourceForm.note} onChange={e=>setSourceForm({...sourceForm,note:e.target.value})} placeholder="Ce que cette source confirme…"/></label><div className="dialogactions"><button type="button" className="secondary" onClick={()=>setSourceRow(null)}>Fermer</button><button className="primary" disabled={busy}><Save/>Enregistrer la source</button></div></form></div></div>}
   </section>
 }
@@ -173,4 +226,18 @@ function displayCellText(value:unknown):string {
   if(value===null||value===undefined)return ''
   if(typeof value==='object')return JSON.stringify(value)
   return String(value)
+}
+
+function parseCsv(text:string):string[][]{
+ const rows:string[][]=[];let row:string[]=[];let cell='';let quoted=false
+ for(let i=0;i<text.length;i++){
+  const char=text[i]
+  if(char==='"'&&quoted&&text[i+1]==='"'){cell+='"';i++}
+  else if(char==='"')quoted=!quoted
+  else if(char===','&&!quoted){row.push(cell);cell=''}
+  else if((char==='\n'||char==='\r')&&!quoted){if(char==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell=''}
+  else cell+=char
+ }
+ if(cell.length||row.length){row.push(cell);rows.push(row)}
+ return rows
 }
