@@ -25,6 +25,7 @@ export type WorkbookColumn = {
   is_required: boolean
   sort_order: number
   width_px: number
+  updated_at?: string
 }
 export type WorkbookRow = { id: string; row_order: number; updated_at?: string }
 export type WorkbookCell = { id: string; row_id: string; column_id: string; value: unknown; updated_at?: string }
