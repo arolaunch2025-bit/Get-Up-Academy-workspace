@@ -1,7 +1,9 @@
 import { useEffect,useState } from 'react'
+import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { X,ExternalLink,MessageCircle,History,Send,UserRound } from 'lucide-react'
 import type { WorkbookColumn,WorkbookSource } from './types'
+import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 
 type Props={client:SupabaseClient;rowId:string;columns:WorkbookColumn[];values:Record<string,string>;sources:WorkbookSource[];onClose:()=>void}
 type Comment={id:string;body:string;created_at:string;created_by:string}
@@ -17,26 +19,38 @@ export default function RecordDetailModal({client,rowId,workItemId,columns,value
  useEffect(()=>{
   let active=true
   async function load(){
+   if(!navigator.onLine){
+    const [cachedComments,cachedActivity,cachedPeople]=await Promise.all([readCached<Comment[]>('comments:'+rowId),readCached<Activity[]>('activity:'+rowId),readCached<Record<string,string>>('workspace-people')])
+    if(!active)return
+    setComments(cachedComments??[]);setActivity(cachedActivity??[]);setPeople(cachedPeople??{});return
+   }
    const [c,a,p]=await Promise.all([
     client.from('workbook_row_comments').select('id,body,created_at,created_by').eq('row_id',rowId).order('created_at',{ascending:false}),
     client.from('work_item_activity').select('id,action,entity_type,details,created_at,actor_id').eq('row_id',rowId).order('created_at',{ascending:false}).limit(50),
     client.from('profiles').select('user_id,display_name')
    ])
    if(!active)return
-   if(c.error)setError(c.error.message);else setComments((c.data??[]) as Comment[])
-   if(a.error)setError(a.error.message);else setActivity((a.data??[]) as Activity[])
-   if(p.data)setPeople(Object.fromEntries((p.data as Person[]).map(person=>[person.user_id,person.display_name??'Membre'])))
+   if(c.error)setError(c.error.message);else{const list=(c.data??[]) as Comment[];setComments(list);await cacheRecords('comments:'+rowId,list)}
+   if(a.error)setError(a.error.message);else{const list=(a.data??[]) as Activity[];setActivity(list);await cacheRecords('activity:'+rowId,list)}
+   if(p.data){const map=Object.fromEntries((p.data as Person[]).map(person=>[person.user_id,person.display_name??'Membre']));setPeople(map);await cacheRecords('workspace-people',map)}
   }
   void load()
   return()=>{active=false}
  },[client,rowId])
- async function addComment(event:React.FormEvent){
+ async function addComment(event:FormEvent){
   event.preventDefault();if(!draft.trim())return
   setBusy(true);setError('')
-  const {data:{user}}=await client.auth.getUser()
-  const {data,error:insertError}=await client.from('workbook_row_comments').insert({row_id:rowId,body:draft.trim(),created_by:user?.id}).select('id,body,created_at,created_by').single()
-  if(insertError)setError(insertError.message)
-  else if(data){setComments(current=>[data as Comment,...current]);setDraft('')}
+  const {data:{session}}=await client.auth.getSession()
+  if(!session?.user.id){setError('Une première connexion en ligne est nécessaire.');setBusy(false);return}
+  const comment:Comment={id:crypto.randomUUID(),row_id:rowId,body:draft.trim(),created_by:session.user.id,created_at:new Date().toISOString()}
+  if(navigator.onLine){
+   const {data,error:insertError}=await client.from('workbook_row_comments').insert(comment).select('id,body,created_at,created_by').single()
+   if(insertError)setError(insertError.message)
+   else if(data){const next=[data as Comment,...comments];setComments(next);await cacheRecords('comments:'+rowId,next);setDraft('')}
+  }else{
+   await queueMutation({table:'workbook_row_comments',operation:'upsert',values:comment})
+   const next=[comment,...comments];setComments(next);await cacheRecords('comments:'+rowId,next);setDraft('')
+  }
   setBusy(false)
  }
  function formatDate(value:string){return new Date(value).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'})}
