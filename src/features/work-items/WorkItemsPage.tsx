@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Plus, Search, FolderKanban, ArrowUpRight, CalendarDays, Clock3, CheckCircle2 } from 'lucide-react'
+import { Plus, Search, FolderKanban, ArrowUpRight, CalendarDays } from 'lucide-react'
 import type { WorkItem } from './types'
 import WorkItemDetail from './WorkItemDetail'
 
