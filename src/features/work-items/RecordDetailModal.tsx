@@ -9,7 +9,7 @@ type Props={client:SupabaseClient;rowId:string;columns:WorkbookColumn[];values:R
 type Comment={id:string;body:string;created_at:string;created_by:string}
 type Activity={id:string;action:string;entity_type:string;details:Record<string,unknown>;created_at:string;actor_id:string|null}
 type Person={user_id:string;display_name:string|null}
-export default function RecordDetailModal({client,rowId,workItemId,columns,values,sources,onClose}:Props){
+export default function RecordDetailModal({client,rowId,columns,values,sources,onClose}:Props){
  const [comments,setComments]=useState<Comment[]>([])
  const [activity,setActivity]=useState<Activity[]>([])
  const [people,setPeople]=useState<Record<string,string>>({})
