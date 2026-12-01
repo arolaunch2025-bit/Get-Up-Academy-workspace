@@ -6,7 +6,7 @@ import type { WorkbookColumn,WorkbookSource } from './types'
 import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 
 type Props={client:SupabaseClient;rowId:string;columns:WorkbookColumn[];values:Record<string,string>;sources:WorkbookSource[];onClose:()=>void}
-type Comment={id:string;body:string;created_at:string;created_by:string}
+type Comment={id:string;row_id:string;body:string;created_at:string;created_by:string}
 type Activity={id:string;action:string;entity_type:string;details:Record<string,unknown>;created_at:string;actor_id:string|null}
 type Person={user_id:string;display_name:string|null}
 export default function RecordDetailModal({client,rowId,columns,values,sources,onClose}:Props){
