@@ -183,10 +183,11 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(!active)return
     setImporting(true);setError('')
     try{
+      const {data:{session}}=await client.auth.getSession()
+      if(!session?.user.id)throw new Error('Connecte-toi en ligne avant de préparer un import hors connexion.')
       let matrix:string[][]=[]
-      if(file.name.toLowerCase().endsWith('.csv')){
-        const text=await file.text();matrix=parseCsv(text)
-      }else{
+      if(file.name.toLowerCase().endsWith('.csv'))matrix=parseCsv(await file.text())
+      else{
         const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await file.arrayBuffer())
         const sheet=workbook.worksheets[0]
         if(sheet)sheet.eachRow({includeEmpty:false},row=>matrix.push(row.values.slice(1).map(value=>String(value??''))))
@@ -196,22 +197,28 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
       const mapped=columns.map(column=>headers.indexOf(column.name.trim().toLowerCase()))
       const valid=mapped.map((index,columnIndex)=>({index,column:columns[columnIndex]})).filter(item=>item.index>=0)
       if(!valid.length)throw new Error('Aucune colonne du fichier ne correspond aux colonnes de ce classeur.')
+      const nextRows=[...rows]
+      const nextCells=[...cells]
       for(let rowIndex=1;rowIndex<matrix.length;rowIndex++){
         const row=matrix[rowIndex]
         if(!row.some(value=>value.trim()))continue
+        const now=new Date().toISOString()
         const rowId=crypto.randomUUID()
-        const payload={id:rowId,workbook_id:active.id,row_order:rows.length+rowIndex}
-        if(navigator.onLine){const {error:rowError}=await client.from('workbook_rows').insert({...payload,created_by:(await client.auth.getSession()).data.session?.user.id});if(rowError)throw rowError}
-        else await queueMutation({table:'workbook_rows',operation:'upsert',values:{...payload,created_by:(await client.auth.getSession()).data.session?.user.id}})
+        const rowPayload={id:rowId,workbook_id:active.id,row_order:rows.length+rowIndex,created_by:session.user.id,created_at:now,updated_at:now}
+        if(navigator.onLine){const {error:rowError}=await client.from('workbook_rows').insert(rowPayload);if(rowError)throw rowError}
+        else await queueMutation({table:'workbook_rows',operation:'upsert',values:rowPayload})
+        nextRows.push({id:rowId,row_order:rowPayload.row_order,updated_at:now})
         for(const item of valid){
           const value=row[item.index]??''
           if(!value)continue
-          const cell={id:crypto.randomUUID(),row_id:rowId,column_id:item.column.id,value}
+          const cell={id:crypto.randomUUID(),row_id:rowId,column_id:item.column.id,value,updated_by:session.user.id,updated_at:now}
           if(navigator.onLine){const {error:cellError}=await client.from('workbook_cells').upsert(cell,{onConflict:'row_id,column_id'});if(cellError)throw cellError}
           else await queueMutation({table:'workbook_cells',operation:'upsert',values:cell,onConflict:'row_id,column_id'})
+          nextCells.push(cell)
         }
       }
-      await loadWorkbook(active.id)
+      if(navigator.onLine)await loadWorkbook(active.id)
+      else{setRows(nextRows);setCells(nextCells);await cacheRecords('workbook:'+active.id,{columns,rows:nextRows,cells:nextCells,sources})}
     }catch(error){setError(error instanceof Error?error.message:'Import impossible')}
     setImporting(false)
   }
