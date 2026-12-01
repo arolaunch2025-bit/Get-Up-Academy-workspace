@@ -40,7 +40,8 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
  async function create(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!title.trim())return
   setSaving(true);setError('')
-  const {data:{session}}=await client.auth.getSession()\n  const user=session?.user
+  const {data:{session}}=await client.auth.getSession()
+  const user=session?.user
   const item:WorkItem={id:crypto.randomUUID(),title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',status:'todo',priority,due_at:dueAt||null}
   const payload={...item,created_by:user?.id}
   if(navigator.onLine){
