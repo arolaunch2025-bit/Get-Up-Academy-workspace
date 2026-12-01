@@ -44,6 +44,13 @@ export async function readCached<T>(key:string):Promise<T|null>{
  db.close();return value
 }
 export async function queueMutation(mutation:Omit<PendingMutation,'id'|'createdAt'|'attempts'> & {id?:string}):Promise<void>{
+ if(mutation.operation==='update'&&mutation.filters?.id){
+  const existing=(await pendingMutations()).find(item=>item.operation==='update'&&item.table===mutation.table&&item.filters?.id===mutation.filters?.id)
+  if(existing){
+   await updateMutation({...existing,values:{...(existing.values as Record<string,unknown>),...(mutation.values as Record<string,unknown>)},expectedUpdatedAt:existing.expectedUpdatedAt??mutation.expectedUpdatedAt})
+   return
+  }
+ }
  const db=await openDb()
  const item:PendingMutation={...mutation,id:mutation.id??crypto.randomUUID(),createdAt:new Date().toISOString(),attempts:0}
  await new Promise<void>((resolve,reject)=>{
@@ -97,6 +104,13 @@ export async function flushOutbox(client:{from:(table:string)=>any}):Promise<{se
    if(item.expectedUpdatedAt){const {data,error}=await query.select('id');if(error){await updateMutation({...item,attempts:item.attempts+1});return {sent,remaining:queue.length-sent,error:error.message}}if(!data?.length){await updateMutation({...item,attempts:item.attempts+1});return {sent,remaining:queue.length-sent,error:'Conflit de synchronisation : cette donnée a changé ou a été supprimée.'}}await removeMutation(item.id);sent++;continue}
   }
   if(item.operation==='delete'){
+   if(item.expectedUpdatedAt&&item.filters?.id){
+    const {data:current,error:checkError}=await client.from(item.table).select('updated_at').eq('id',item.filters.id).maybeSingle()
+    if(checkError||!current||current.updated_at!==item.expectedUpdatedAt){
+     await updateMutation({...item,attempts:item.attempts+1})
+     return {sent,remaining:queue.length-sent,error:'Conflit de synchronisation : cette fiche a changé ou a été supprimée.'}
+    }
+   }
    query=query.delete()
    for(const [key,value] of Object.entries(item.filters??{}))query=query.eq(key,value)
   }
