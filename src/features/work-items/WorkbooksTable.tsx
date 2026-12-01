@@ -151,7 +151,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     if(navigator.onLine){const {error:insertError}=await client.from('workbook_row_sources').insert(source);if(insertError)setError(insertError.message)}
     else if(session?.user.id)await queueMutation({table:'workbook_row_sources',operation:'upsert',values:source})
     else setError('Une première connexion en ligne est nécessaire.')
-    if(!error){const next=[...sources,source as WorkbookSource];setSources(next);await cacheRecords('workbook:'+activeId,{columns,rows,cells,sources:next});setSourceRow(null);setSourceForm({label:'',url:'',source_type:'reference',note:''})}
+    if(navigator.onLine||session?.user.id){const next=[...sources,source as WorkbookSource];setSources(next);await cacheRecords('workbook:'+activeId,{columns,rows,cells,sources:next});setSourceRow(null);setSourceForm({label:'',url:'',source_type:'reference',note:''})}
     setBusy(false)
   }
 
