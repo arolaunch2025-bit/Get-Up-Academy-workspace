@@ -38,7 +38,7 @@ export async function createWorkbook(client:SupabaseClient,spaceId:string,name:s
  const source=template==='people_directory'?peopleColumns:template==='research_register'?researchColumns:[]
  let createdColumns:Array<Record<string,unknown>>=[]
  if(source.length){
-  const columns=source.map(([key,label,type,width],index)=>({id:crypto.randomUUID(),workbook_id:id,name:label,column_key:key,data_type:type,width_px:width,sort_order:index,options:defaultOptions[key]??[],created_at:now,updated_at:now}))
+  const columns=source.map(([key,label,type,width],index)=>({id:crypto.randomUUID(),workbook_id:id,name:label,column_key:key,data_type:type,width_px:width,sort_order:index,options:defaultOptions[key]??[],is_required:false,created_at:now,updated_at:now}))
   createdColumns=columns
   if(navigator.onLine){const {error}=await client.from('workbook_columns').insert(columns);if(error)throw error}
   else for(const column of columns)await queueMutation({table:'workbook_columns',operation:'upsert',values:column})
