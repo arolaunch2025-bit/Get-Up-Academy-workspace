@@ -93,7 +93,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     setLoading(false)
   }
 
-  useEffect(()=>{void loadBooks();void listWorkbookTemplates(client).then(setTemplates).catch(error=>setError(error instanceof Error?error.message:'Chargement des modèles impossible'));const refresh=()=>{void loadBooks();void listWorkbookTemplates(client).then(setTemplates)};window.addEventListener('guw-pull',refresh);return()=>window.removeEventListener('guw-pull',refresh)},[spaceId])
+  useEffect(()=>{void loadBooks();void listWorkbookTemplates(client).then(setTemplates).catch(error=>setError(error instanceof Error?error.message:'Chargement des modèles impossible'));const refresh=()=>{void loadBooks();if(activeId)void loadWorkbook(activeId);void listWorkbookTemplates(client).then(setTemplates)};window.addEventListener('guw-pull',refresh);return()=>window.removeEventListener('guw-pull',refresh)},[spaceId])
   useEffect(()=>{if(activeId)void loadWorkbook(activeId);else{setColumns([]);setRows([]);setCells([]);setSources([])}},[activeId])
 
   async function makeWorkbook(event:FormEvent<HTMLFormElement>){
@@ -254,13 +254,17 @@ function displayCellText(value:unknown):string {
 }
 
 function parseCsv(text:string):string[][]{
+ const clean=text.replace(/^\\uFEFF/,'')
+ const firstLine=clean.split(/\\r?\\n/,1)[0]??''
+ const candidates=[',',';','\\t']
+ const delimiter=candidates.sort((a,b)=>firstLine.split(b).length-firstLine.split(a).length)[0]
  const rows:string[][]=[];let row:string[]=[];let cell='';let quoted=false
- for(let i=0;i<text.length;i++){
-  const char=text[i]
-  if(char==='"'&&quoted&&text[i+1]==='"'){cell+='"';i++}
+ for(let i=0;i<clean.length;i++){
+  const char=clean[i]
+  if(char==='"'&&quoted&&clean[i+1]==='"'){cell+='"';i++}
   else if(char==='"')quoted=!quoted
-  else if(char===','&&!quoted){row.push(cell);cell=''}
-  else if((char==='\n'||char==='\r')&&!quoted){if(char==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell=''}
+  else if(char===delimiter&&!quoted){row.push(cell);cell=''}
+  else if((char==='\\n'||char==='\\r')&&!quoted){if(char==='\\r'&&clean[i+1]==='\\n')i++;row.push(cell);rows.push(row);row=[];cell=''}
   else cell+=char
  }
  if(cell.length||row.length){row.push(cell);rows.push(row)}
