@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import type {FormEvent,CSSProperties} from 'react'
 import type {SupabaseClient} from '@supabase/supabase-js'
+import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 import {Activity,CalendarDays,Check,ChevronDown,ChevronRight,CircleAlert,Clock3,GitBranch,LayoutList,Milestone,Pencil,Plus,RefreshCw,Target,Trash2,X} from 'lucide-react'
 
 type Plan={id:string;name:string;description:string|null;start_date:string;target_end_date:string|null;planning_mode:string}
@@ -27,13 +28,32 @@ export default function EvolutionPage({client}:Props){
 
  const load=useCallback(async()=>{
   setLoading(true);setError('')
+  const cacheKey='evolution-plan'
+  if(!navigator.onLine){
+   const cached=await readCached<{plan:Plan;phases:Phase[];items:Item[]}>(cacheKey)
+   if(cached){setPlan(cached.plan);setPhases(cached.phases);setItems(cached.items);setExpanded(cached.phases.map(x=>x.id))}
+   else setError('Aucun plan enregistré sur cet appareil. Connecte-toi une première fois pour le télécharger.')
+   setLoading(false);return
+  }
   const {data:p,error:pe}=await client.from('evolution_plans').select('*').eq('is_active',true).maybeSingle()
-  if(pe){setError(pe.message);setLoading(false);return}
+  if(pe){
+   const cached=await readCached<{plan:Plan;phases:Phase[];items:Item[]}>(cacheKey)
+   if(cached){setPlan(cached.plan);setPhases(cached.phases);setItems(cached.items);setExpanded(cached.phases.map(x=>x.id))}
+   else setError(pe.message)
+   setLoading(false);return
+  }
   if(!p){setPlan(null);setPhases([]);setItems([]);setLoading(false);return}
-  setPlan(p as Plan)
   const [pr,ir]=await Promise.all([client.from('evolution_plan_phases').select('*').eq('plan_id',p.id).order('sort_order'),client.from('evolution_plan_items').select('*').eq('plan_id',p.id).order('planned_start',{ascending:true,nullsFirst:false}).order('sort_order')])
-  if(pr.error||ir.error)setError(pr.error?.message??ir.error?.message??'Chargement impossible.')
-  setPhases((pr.data??[]) as Phase[]);setItems((ir.data??[]) as Item[]);setExpanded((pr.data??[]).map((x:Phase)=>x.id));setLoading(false)
+  if(pr.error||ir.error){
+   const cached=await readCached<{plan:Plan;phases:Phase[];items:Item[]}>(cacheKey)
+   if(cached){setPlan(cached.plan);setPhases(cached.phases);setItems(cached.items);setExpanded(cached.phases.map(x=>x.id))}
+   else setError(pr.error?.message??ir.error?.message??'Chargement impossible.')
+  }else{
+   const nextPhases=(pr.data??[]) as Phase[],nextItems=(ir.data??[]) as Item[]
+   setPlan(p as Plan);setPhases(nextPhases);setItems(nextItems);setExpanded(nextPhases.map(x=>x.id))
+   await cacheRecords(cacheKey,{plan:p as Plan,phases:nextPhases,items:nextItems})
+  }
+  setLoading(false)
  },[client])
  useEffect(()=>{void load();const f=()=>void load();window.addEventListener('guw-pull',f);return()=>window.removeEventListener('guw-pull',f)},[load])
 
