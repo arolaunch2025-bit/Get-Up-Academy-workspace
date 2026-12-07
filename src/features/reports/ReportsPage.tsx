@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import type {FormEvent} from 'react'
 import type {SupabaseClient} from '@supabase/supabase-js'
+import {cacheRecords,readCached} from '../../lib/offline-db'
 import {AlertCircle,ArrowUpRight,BarChart3,BookOpen,Download,FilePlus2,FileText,RefreshCw,Search,Trash2} from 'lucide-react'
 type Book={id:string;name:string;work_item_space_id:string;item_id:string;item_title:string}
 type Data={total_records:number;total_sources:number;workbooks:string[];metrics:{label:string;value:number}[];distributions:{field:string;values:{label:string;count:number}[]}[];completeness:{field:string;filled:number;missing:number;rate:number}[];generated_at:string}
@@ -22,7 +23,31 @@ export default function ReportsPage({client}:Props){
  const [books,setBooks]=useState<Book[]>([]),[reports,setReports]=useState<Report[]>([]),[selected,setSelected]=useState<Report|null>(null)
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState('all')
  const [open,setOpen]=useState(false),[title,setTitle]=useState(''),[description,setDescription]=useState(''),[kind,setKind]=useState('automatic'),[scope,setScope]=useState('workbook'),[sourceIds,setSourceIds]=useState<string[]>([])
- const load=useCallback(async()=>{setLoading(true);setError('');const [br,rr]=await Promise.all([client.from('workbooks').select('id,name,work_item_space_id').order('name'),client.from('workspace_reports').select('*').order('updated_at',{ascending:false})]);if(br.error||rr.error){setError(br.error?.message??rr.error?.message??'Chargement impossible');setLoading(false);return}const raw=br.data??[];const spaceIds=[...new Set(raw.map((b:any)=>b.work_item_space_id))];const {data:spaces,error:se}=spaceIds.length?await client.from('work_item_spaces').select('id,work_item_id').in('id',spaceIds):{data:[],error:null};const itemIds=(spaces??[]).map((s:any)=>s.work_item_id);const {data:items,error:ie}=itemIds.length?await client.from('work_items').select('id,title').in('id',itemIds):{data:[],error:null};if(se||ie){setError(se?.message??ie?.message??'Chargement des missions impossible');setLoading(false);return}const im=new Map((items??[]).map((i:any)=>[i.id,i.title]));const sm=new Map((spaces??[]).map((s:any)=>[s.id,s.work_item_id]));setBooks(raw.map((b:any)=>{const itemId=sm.get(b.work_item_space_id)??'';return {...b,item_id:itemId,item_title:im.get(itemId)??'Mission sans titre'}}));setReports((rr.data??[]) as Report[]);setLoading(false)},[client])
+ const load=useCallback(async()=>{
+  setLoading(true);setError('')
+  const cached=await readCached<{books:Book[];reports:Report[]}>('workspace-reports')
+  if(!navigator.onLine){
+   if(cached){setBooks(cached.books);setReports(cached.reports)}else setError('Aucun rapport téléchargé sur cet appareil.')
+   setLoading(false);return
+  }
+  const [br,rr]=await Promise.all([client.from('workbooks').select('id,name,work_item_space_id').order('name'),client.from('workspace_reports').select('*').order('updated_at',{ascending:false})])
+  if(br.error||rr.error){
+   if(cached){setBooks(cached.books);setReports(cached.reports)}else setError(br.error?.message??rr.error?.message??'Chargement impossible')
+   setLoading(false);return
+  }
+  const raw=br.data??[]
+  const spaceIds=[...new Set(raw.map((b:any)=>b.work_item_space_id))]
+  const {data:spaces,error:se}=spaceIds.length?await client.from('work_item_spaces').select('id,work_item_id').in('id',spaceIds):{data:[],error:null}
+  const itemIds=(spaces??[]).map((s:any)=>s.work_item_id)
+  const {data:items,error:ie}=itemIds.length?await client.from('work_items').select('id,title').in('id',itemIds):{data:[],error:null}
+  if(se||ie){if(cached){setBooks(cached.books);setReports(cached.reports)}else setError(se?.message??ie?.message??'Chargement des missions impossible');setLoading(false);return}
+  const im=new Map((items??[]).map((i:any)=>[i.id,i.title]))
+  const sm=new Map((spaces??[]).map((s:any)=>[s.id,s.work_item_id]))
+  const bookList=raw.map((b:any)=>{const itemId=sm.get(b.work_item_space_id)??'';return {...b,item_id:itemId,item_title:im.get(itemId)??'Mission sans titre'}}) as Book[]
+  const reportList=(rr.data??[]) as Report[]
+  setBooks(bookList);setReports(reportList);await cacheRecords('workspace-reports',{books:bookList,reports:reportList})
+  setLoading(false)
+ },[client])
  useEffect(()=>{void load();const f=()=>void load();window.addEventListener('guw-pull',f);return()=>window.removeEventListener('guw-pull',f)},[load])
  const filtered=useMemo(()=>reports.filter(r=>(filter==='all'||r.status===filter)&&(r.title+' '+(r.description??'')).toLowerCase().includes(query.toLowerCase())),[reports,filter,query])
  async function generate(ids:string[]){if(!ids.length)throw new Error('Sélectionne au moins un classeur source.');const [cr,rr]=await Promise.all([client.from('workbook_columns').select('id,workbook_id,name,data_type').in('workbook_id',ids),client.from('workbook_rows').select('id,workbook_id').in('workbook_id',ids)]);if(cr.error||rr.error)throw new Error(cr.error?.message??rr.error?.message);const rows=(rr.data??[]) as Row[];const rowIds=rows.map(r=>r.id);const [cells,sources]=await Promise.all([rowIds.length?client.from('workbook_cells').select('row_id,column_id,value').in('row_id',rowIds):Promise.resolve({data:[],error:null}),rowIds.length?client.from('workbook_row_sources').select('row_id').in('row_id',rowIds):Promise.resolve({data:[],error:null})]);if(cells.error||sources.error)throw new Error(cells.error?.message??sources.error?.message);return summarize(books.filter(b=>ids.includes(b.id)).map(b=>b.name),cr.data??[],rows,cells.data??[],sources.data??[])}
