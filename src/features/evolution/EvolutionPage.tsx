@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import type {FormEvent,CSSProperties} from 'react'
 import type {SupabaseClient} from '@supabase/supabase-js'
-import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
+import {cacheRecords,readCached} from '../../lib/offline-db'
 import {Activity,CalendarDays,Check,ChevronDown,ChevronRight,CircleAlert,Clock3,GitBranch,LayoutList,Milestone,Pencil,Plus,RefreshCw,Target,Trash2,X} from 'lucide-react'
 
 type Plan={id:string;name:string;description:string|null;start_date:string;target_end_date:string|null;planning_mode:string}
