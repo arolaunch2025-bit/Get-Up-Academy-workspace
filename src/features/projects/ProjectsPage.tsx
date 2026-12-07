@@ -4,6 +4,7 @@ import type {SupabaseClient} from '@supabase/supabase-js'
 import {Activity,ArrowLeft,ArrowUpRight,Atom,Baby,BookOpen,BriefcaseBusiness,Calculator,ChevronRight,Cpu,Folder,FolderKanban,GraduationCap,Grid2X2,Heart,HeartHandshake,Languages,List,Plus,Route,Search,Settings,Sparkles,Sprout,Trash2,Utensils,Wrench,X} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import WorkItemDetail from '../work-items/WorkItemDetail'
+import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 import type {WorkItem} from '../work-items/types'
 type Props={client:SupabaseClient}
 type Project={id:string;project_key:string;title:string;description:string;icon_name:string;sort_order:number}
@@ -19,22 +20,35 @@ export default function ProjectsPage({client}:Props){
  const [showCreate,setShowCreate]=useState(false),[newTitle,setNewTitle]=useState(''),[newDescription,setNewDescription]=useState(''),[saving,setSaving]=useState(false)
  const load=useCallback(async()=>{
   setLoading(true);setError('')
+  if(!navigator.onLine){
+   const cached=await readCached<{projects:Project[];subprojects:Subproject[]}>('academy-project-hierarchy')
+   if(cached){setProjects(cached.projects);setSubprojects(cached.subprojects)}
+   else setError('Aucune donnée de projets enregistrée sur cet appareil. Connecte-toi une première fois pour la télécharger.')
+   setLoading(false);return
+  }
   const [p,s]=await Promise.all([client.from('academy_projects').select('*').eq('is_active',true).order('sort_order'),client.from('academy_subprojects').select('*').eq('is_active',true).order('sort_order')])
-  if(p.error||s.error){setError(p.error?.message??s.error?.message??'Chargement impossible');setLoading(false);return}
-  setProjects((p.data??[]) as Project[]);setSubprojects((s.data??[]) as Subproject[])
+  if(p.error||s.error){
+   const cached=await readCached<{projects:Project[];subprojects:Subproject[]}>('academy-project-hierarchy')
+   if(cached){setProjects(cached.projects);setSubprojects(cached.subprojects)}else setError(p.error?.message??s.error?.message??'Chargement impossible')
+   setLoading(false);return
+  }
+  const projects=(p.data??[]) as Project[],subprojects=(s.data??[]) as Subproject[]
+  setProjects(projects);setSubprojects(subprojects);await cacheRecords('academy-project-hierarchy',{projects,subprojects})
   setLoading(false)
  },[client])
  const loadTasks=useCallback(async(id:string)=>{
+  if(!navigator.onLine){const cached=await readCached<Task[]>('project-tasks:'+id);setTasks(cached??[]);return}
   const {data,error:e}=await client.from('work_items').select('id,title,description,module_key,status,priority,due_at,assignee_id,subproject_id').eq('subproject_id',id).order('created_at')
-  if(e){setError(e.message);return}setTasks((data??[]) as Task[])
+  if(e){const cached=await readCached<Task[]>('project-tasks:'+id);if(cached)setTasks(cached);else setError(e.message);return}
+  const list=(data??[]) as Task[];setTasks(list);await cacheRecords('project-tasks:'+id,list)
  },[client])
  useEffect(()=>{void load();const f=()=>{void load();if(subproject)void loadTasks(subproject.id)};window.addEventListener('guw-pull',f);return()=>window.removeEventListener('guw-pull',f)},[load])
  useEffect(()=>{if(subproject)void loadTasks(subproject.id);else setTasks([])},[subproject?.id,loadTasks])
  const projectSubs=useMemo(()=>subprojects.filter(s=>s.project_id===project?.id),[subprojects,project])
  const filteredSubs=useMemo(()=>projectSubs.filter(s=>(s.title+' '+s.description+' '+s.source_niches.join(' ')).toLowerCase().includes(query.toLowerCase())),[projectSubs,query])
  const filteredProjects=useMemo(()=>projects.filter(p=>(p.title+' '+p.description).toLowerCase().includes(query.toLowerCase())),[projects,query])
- async function createTask(e:FormEvent){e.preventDefault();if(!subproject||!newTitle.trim())return;setSaving(true);setError('');const {data:{session}}=await client.auth.getSession();const {data,error:e2}=await client.from('work_items').insert({title:newTitle.trim(),description:newDescription.trim()||null,module_key:'operations',status:'todo',priority:'normal',created_by:session?.user.id,subproject_id:subproject.id}).select('id,title,description,module_key,status,priority,due_at,assignee_id,subproject_id').single();if(e2)setError(e2.message);else if(data){setTasks(old=>[...old,data as Task]);setNewTitle('');setNewDescription('');setShowCreate(false)}setSaving(false)}
- async function removeTask(t:Task){if(!window.confirm('Supprimer cette mission et son espace de travail ?'))return;const {error:e}=await client.from('work_items').delete().eq('id',t.id);if(e)setError(e.message);else setTasks(old=>old.filter(x=>x.id!==t.id))}
+ async function createTask(e:FormEvent){e.preventDefault();if(!subproject||!newTitle.trim())return;setSaving(true);setError('');const {data:{session}}=await client.auth.getSession();if(!session?.user.id){setError('Une première connexion en ligne est nécessaire avant de créer une mission hors connexion.');setSaving(false);return}const now=new Date().toISOString();const payload={id:crypto.randomUUID(),title:newTitle.trim(),description:newDescription.trim()||null,module_key:'operations',status:'todo',priority:'normal',created_by:session.user.id,subproject_id:subproject.id,created_at:now,updated_at:now};if(navigator.onLine){const {data,error:e2}=await client.from('work_items').insert(payload).select('id,title,description,module_key,status,priority,due_at,assignee_id,subproject_id').single();if(e2)setError(e2.message);else if(data){setTasks(old=>[...old,data as Task]);setNewTitle('');setNewDescription('');setShowCreate(false)}}else{await queueMutation({table:'work_items',operation:'upsert',values:payload});const task=payload as Task;setTasks(old=>[...old,task]);await cacheRecords('project-tasks:'+subproject.id,[...tasks,task]);setNewTitle('');setNewDescription('');setShowCreate(false)}setSaving(false)}
+ async function removeTask(t:Task){if(!window.confirm('Supprimer cette mission et son espace de travail ?'))return;if(navigator.onLine){const {error:e}=await client.from('work_items').delete().eq('id',t.id);if(e){setError(e.message);return}}else await queueMutation({table:'work_items',operation:'delete',filters:{id:t.id}});const next=tasks.filter(x=>x.id!==t.id);setTasks(next);if(subproject)await cacheRecords('project-tasks:'+subproject.id,next)}
  const Icon=({name,size=22}:{name:string;size?:number})=>{const I=icons[name]??Folder;return <I size={size}/>}
  if(selected)return <WorkItemDetail client={client} item={selected} onBack={()=>{setSelected(null);if(subproject)void loadTasks(subproject.id)}} onChanged={updated=>{const next={...updated,subproject_id:selected.subproject_id};setSelected(next);setTasks(old=>old.map(t=>t.id===updated.id?{...t,...updated,subproject_id:t.subproject_id}:t))}}/>
  return <section className="projects-page">
