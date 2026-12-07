@@ -41,10 +41,10 @@ export default function App(){
    if(cached){setUser(cached.email);setMember(true);setRole(cached.role)}
    setAuthReady(true)
   })
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
    if(!mounted)return
    if(session?.user){setUser(session.user.email??null)}
-   else {setUser(null);setMember(null);setRole('');clearCachedWorkspaceAccess()}
+   else if(event==='SIGNED_OUT'){setUser(null);setMember(null);setRole('');clearCachedWorkspaceAccess()}
   })
   return()=>{mounted=false;subscription.unsubscribe()}
  },[])
