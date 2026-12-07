@@ -79,7 +79,7 @@ export default function App(){
    }
    const active=!!data?.is_active
    setMember(active);setRole(data?.role??'')
-   if(active)saveCachedWorkspaceAccess({userId:authUser.id,email:authUser.email??user,role:data?.role??'member',active:true})
+   if(active)saveCachedWorkspaceAccess({userId:authUser.id,email:authUser.email??cached?.email??'',role:data?.role??'member',active:true})
    else clearCachedWorkspaceAccess()
   }
   void verifyMembership()
