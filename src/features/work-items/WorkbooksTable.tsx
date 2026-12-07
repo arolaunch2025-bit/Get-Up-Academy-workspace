@@ -70,7 +70,12 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
       client.from('workbook_columns').select('*').eq('workbook_id',bookId).order('sort_order'),
       client.from('workbook_rows').select('id,row_order,updated_at').eq('workbook_id',bookId).order('row_order'),
     ])
-    if(colResult.error||rowResult.error){setError(colResult.error?.message??rowResult.error?.message??'Chargement impossible');setLoading(false);return}
+    if(colResult.error||rowResult.error){
+      const cached=await readCached<{columns:WorkbookColumn[];rows:WorkbookRow[];cells:WorkbookCell[];sources:WorkbookSource[]}>('workbook:'+bookId)
+      if(cached){setColumns(cached.columns);setRows(cached.rows);setCells(cached.cells);setSources(cached.sources)}
+      else setError(colResult.error?.message??rowResult.error?.message??'Chargement impossible')
+      setLoading(false);return
+    }
     const nextRows=(rowResult.data??[]) as WorkbookRow[]
     const nextColumns=(colResult.data??[]) as WorkbookColumn[]
     setColumns(nextColumns)
