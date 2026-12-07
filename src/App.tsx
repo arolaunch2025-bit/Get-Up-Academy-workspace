@@ -34,11 +34,12 @@ export default function App(){
    if(!mounted)return
    const session=data.session
    if(session?.user){setUser(session.user.email??cached?.email??null);setAuthReady(true)}
-   else if(!cached){setUser(null);setMember(null);setAuthReady(true)}
-   else {setUser(cached.email);setMember(true);setRole(cached.role);setAuthReady(true)}
+   else if(cached&&!navigator.onLine){setUser(cached.email);setMember(true);setRole(cached.role);setAuthReady(true)}
+   else {clearCachedWorkspaceAccess();setUser(null);setMember(null);setAuthReady(true)}
   }).catch(()=>{
    if(!mounted)return
-   if(cached){setUser(cached.email);setMember(true);setRole(cached.role)}
+   if(cached&&!navigator.onLine){setUser(cached.email);setMember(true);setRole(cached.role)}
+   else if(navigator.onLine){clearCachedWorkspaceAccess();setUser(null);setMember(null)}
    setAuthReady(true)
   })
   const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
