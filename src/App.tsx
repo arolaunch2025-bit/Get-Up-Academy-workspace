@@ -7,6 +7,7 @@ import ReportsPage from './features/reports/ReportsPage'
 import ProjectsPage from './features/projects/ProjectsPage'
 import SyncStatus from './components/SyncStatus'
 import { configureSync } from './lib/sync-engine'
+import {cachedAccessNeedsRefresh,clearCachedWorkspaceAccess,readCachedWorkspaceAccess,saveCachedWorkspaceAccess} from './lib/local-access'
 import { LayoutDashboard,Search,Library,GraduationCap,MessageSquare,Handshake,FolderKanban,ShieldCheck,FileText,LogOut,Menu,X,ArrowUpRight,GitBranch,FolderTree } from 'lucide-react'
 if(supabase)configureSync(supabase)
 const spaces=[
@@ -24,12 +25,79 @@ const spaces=[
 ] as const
 export default function App(){
  const [user,setUser]=useState<string|null>(null),[authReady,setAuthReady]=useState(false),[role,setRole]=useState(''),[member,setMember]=useState<boolean|null>(null),[error,setError]=useState(''),[section,setSection]=useState('overview'),[mobile,setMobile]=useState(false)
- useEffect(()=>{if(!supabase){setAuthReady(true);return}let mounted=true;supabase.auth.getSession().then(({data})=>{if(!mounted)return;setUser(data.session?.user.email??null);setAuthReady(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{if(!mounted)return;setUser(session?.user.email??null);if(!session){setMember(null);setRole('')}});return()=>{mounted=false;subscription.unsubscribe()}},[])
- useEffect(()=>{if(!supabase||!user)return;let cancelled=false;async function loadMembership(){const client=supabase;if(!client)return;const {data:{session}}=await client.auth.getSession();const authUser=session?.user;if(!authUser||cancelled)return;const {data,error:membershipError}=await client.from('workspace_members').select('role,is_active').eq('user_id',authUser.id).maybeSingle();if(cancelled)return;if(membershipError){if(!navigator.onLine&&localStorage.getItem('guw-member-active')==='true'){setMember(true);setRole(localStorage.getItem('guw-member-role')??'member');return}setError(membershipError.message);setMember(false);return}setMember(!!data?.is_active);setRole(data?.role??'');localStorage.setItem('guw-member-active',String(!!data?.is_active));localStorage.setItem('guw-member-role',data?.role??'member')}void loadMembership();return()=>{cancelled=true}},[user])
- async function logout(){const client=supabase;if(!client)return;const {error:logoutError}=await client.auth.signOut();if(logoutError)setError(logoutError.message)}
+ useEffect(()=>{
+  if(!supabase){setAuthReady(true);return}
+  let mounted=true
+  const cached=readCachedWorkspaceAccess()
+  if(cached){setUser(cached.email);setMember(true);setRole(cached.role);setAuthReady(true)}
+  void supabase.auth.getSession().then(({data})=>{
+   if(!mounted)return
+   const session=data.session
+   if(session?.user){setUser(session.user.email??cached?.email??null);setAuthReady(true)}
+   else if(cached&&!navigator.onLine){setUser(cached.email);setMember(true);setRole(cached.role);setAuthReady(true)}
+   else {clearCachedWorkspaceAccess();setUser(null);setMember(null);setAuthReady(true)}
+  }).catch(()=>{
+   if(!mounted)return
+   if(cached&&!navigator.onLine){setUser(cached.email);setMember(true);setRole(cached.role)}
+   else if(navigator.onLine){clearCachedWorkspaceAccess();setUser(null);setMember(null)}
+   setAuthReady(true)
+  })
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+   if(!mounted)return
+   if(session?.user){setUser(session.user.email??null)}
+   else if(event==='SIGNED_OUT'){setUser(null);setMember(null);setRole('');clearCachedWorkspaceAccess()}
+  })
+  return()=>{mounted=false;subscription.unsubscribe()}
+ },[])
+ useEffect(()=>{
+  if(!supabase||!user)return
+  let cancelled=false
+  async function verifyMembership(){
+   const client=supabase
+   if(!client)return
+   const cached=readCachedWorkspaceAccess()
+   if(!navigator.onLine){
+    if(cached){setMember(true);setRole(cached.role)}
+    else setMember(false)
+    return
+   }
+   if(cached&&!cachedAccessNeedsRefresh(cached)){
+    setMember(true);setRole(cached.role)
+    return
+   }
+   const {data:{session}}=await client.auth.getSession()
+   const authUser=session?.user
+   if(!authUser||cancelled){
+    if(cached){setMember(true);setRole(cached.role)}
+    return
+   }
+   const {data,error:membershipError}=await client.from('workspace_members').select('role,is_active').eq('user_id',authUser.id).maybeSingle()
+   if(cancelled)return
+   if(membershipError){
+    if(cached){setMember(true);setRole(cached.role);setError('Mode hors ligne : les droits du dernier accès validé sont utilisés.')}
+    else {setError(membershipError.message);setMember(false)}
+    return
+   }
+   const active=!!data?.is_active
+   setMember(active);setRole(data?.role??'')
+   if(active)saveCachedWorkspaceAccess({userId:authUser.id,email:authUser.email??cached?.email??'',role:data?.role??'member',active:true})
+   else clearCachedWorkspaceAccess()
+  }
+  void verifyMembership()
+  const onOnline=()=>{void verifyMembership()}
+  window.addEventListener('online',onOnline)
+  return()=>{cancelled=true;window.removeEventListener('online',onOnline)}
+ },[user])
+ async function logout(){
+  const client=supabase
+  clearCachedWorkspaceAccess()
+  if(!client)return
+  const {error:logoutError}=await client.auth.signOut({scope:'local'})
+  if(logoutError)setError(logoutError.message)
+ }
  if(!authReady)return <div className="center"><div className="logo">GU</div><p>Chargement de votre espace…</p></div>
  if(!supabase||!user)return <LoginPage/>
- if(member===null)return <div className="center"><div className="logo">GU</div><p>Vérification de votre espace…</p></div>
+ if(member===null)return <div className="center"><div className="logo">GU</div><p>Préparation de votre espace…</p></div>
  if(member===false)return <div className="center"><h1>Votre compte n'est pas encore associé au workspace.</h1><p>Actualisez la page. Si le problème persiste, contactez l'administrateur.</p><button className="primary" onClick={()=>window.location.reload()}>Actualiser</button><button className="secondary" onClick={()=>void logout()}>Se déconnecter</button></div>
  const current=spaces.find(s=>s[0]===section)
  return <div className="layout">

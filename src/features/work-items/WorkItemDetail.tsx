@@ -67,7 +67,7 @@ export default function WorkItemDetail({client,item,onBack,onChanged}:Props){
   setSaving(true);setMessage('')
   const values={overview,working_notes:notes}
   if(navigator.onLine){const {error}=await client.from('work_item_spaces').update(values).eq('id',space.id);if(error){setMessage(error.message);setSaving(false);return}}
-  else await queueMutation({table:'work_item_spaces',operation:'update',values:{...values,updated_at:new Date().toISOString()},filters:{id:space.id},expectedUpdatedAt:space.id===item.id?undefined:space.updated_at})
+  else await queueMutation({table:'work_item_spaces',operation:'update',values:{...values,updated_at:new Date().toISOString()},filters:{work_item_id:item.id}})
   const updated={...space,...values};setSpace(updated);await cacheRecords('work-space:'+item.id,updated);setMessage(navigator.onLine?'Modifications enregistrées.':'Enregistré sur cet appareil. En attente de synchronisation.')
   setSaving(false)
  }

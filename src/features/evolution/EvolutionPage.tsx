@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import type {FormEvent,CSSProperties} from 'react'
 import type {SupabaseClient} from '@supabase/supabase-js'
+import {cacheRecords,readCached,queueMutation} from '../../lib/offline-db'
 import {Activity,CalendarDays,Check,ChevronDown,ChevronRight,CircleAlert,Clock3,GitBranch,LayoutList,Milestone,Pencil,Plus,RefreshCw,Target,Trash2,X} from 'lucide-react'
 
 type Plan={id:string;name:string;description:string|null;start_date:string;target_end_date:string|null;planning_mode:string}
@@ -27,13 +28,32 @@ export default function EvolutionPage({client}:Props){
 
  const load=useCallback(async()=>{
   setLoading(true);setError('')
+  const cacheKey='evolution-plan'
+  if(!navigator.onLine){
+   const cached=await readCached<{plan:Plan;phases:Phase[];items:Item[]}>(cacheKey)
+   if(cached){setPlan(cached.plan);setPhases(cached.phases);setItems(cached.items);setExpanded(cached.phases.map(x=>x.id))}
+   else setError('Aucun plan enregistré sur cet appareil. Connecte-toi une première fois pour le télécharger.')
+   setLoading(false);return
+  }
   const {data:p,error:pe}=await client.from('evolution_plans').select('*').eq('is_active',true).maybeSingle()
-  if(pe){setError(pe.message);setLoading(false);return}
+  if(pe){
+   const cached=await readCached<{plan:Plan;phases:Phase[];items:Item[]}>(cacheKey)
+   if(cached){setPlan(cached.plan);setPhases(cached.phases);setItems(cached.items);setExpanded(cached.phases.map(x=>x.id))}
+   else setError(pe.message)
+   setLoading(false);return
+  }
   if(!p){setPlan(null);setPhases([]);setItems([]);setLoading(false);return}
-  setPlan(p as Plan)
   const [pr,ir]=await Promise.all([client.from('evolution_plan_phases').select('*').eq('plan_id',p.id).order('sort_order'),client.from('evolution_plan_items').select('*').eq('plan_id',p.id).order('planned_start',{ascending:true,nullsFirst:false}).order('sort_order')])
-  if(pr.error||ir.error)setError(pr.error?.message??ir.error?.message??'Chargement impossible.')
-  setPhases((pr.data??[]) as Phase[]);setItems((ir.data??[]) as Item[]);setExpanded((pr.data??[]).map((x:Phase)=>x.id));setLoading(false)
+  if(pr.error||ir.error){
+   const cached=await readCached<{plan:Plan;phases:Phase[];items:Item[]}>(cacheKey)
+   if(cached){setPlan(cached.plan);setPhases(cached.phases);setItems(cached.items);setExpanded(cached.phases.map(x=>x.id))}
+   else setError(pr.error?.message??ir.error?.message??'Chargement impossible.')
+  }else{
+   const nextPhases=(pr.data??[]) as Phase[],nextItems=(ir.data??[]) as Item[]
+   setPlan(p as Plan);setPhases(nextPhases);setItems(nextItems);setExpanded(nextPhases.map(x=>x.id))
+   await cacheRecords(cacheKey,{plan:p as Plan,phases:nextPhases,items:nextItems})
+  }
+  setLoading(false)
  },[client])
  useEffect(()=>{void load();const f=()=>void load();window.addEventListener('guw-pull',f);return()=>window.removeEventListener('guw-pull',f)},[load])
 
@@ -51,11 +71,57 @@ export default function EvolutionPage({client}:Props){
  function editItem(i:Item){setEditing(i);setForm({title:i.title,description:i.description??'',phase_id:i.phase_id??'',planned_start:i.planned_start??today(),planned_end:i.planned_end??add(today(),2),duration_days:String(i.duration_days),status:i.status,progress_percent:String(i.progress_percent),notes:i.notes??''});setShowItem(true)}
  function newPhase(){setEditingPhase(null);setPhaseForm({name:'',description:'',planned_start:end,planned_end:add(end,6),duration_days:'7',color_key:'blue'});setShowPhase(true)}
  function editPhase(p:Phase){setEditingPhase(p);setPhaseForm({name:p.name,description:p.description??'',planned_start:p.planned_start??today(),planned_end:p.planned_end??add(today(),6),duration_days:String(p.duration_days),color_key:p.color_key});setShowPhase(true)}
- async function saveItem(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!plan)return;setSaving(true);setError('');const payload={title:form.title.trim(),description:form.description.trim()||null,phase_id:form.phase_id||null,planned_start:form.planned_start||null,planned_end:form.planned_end||null,duration_days:Math.max(1,Number(form.duration_days)||1),status:form.status,progress_percent:Math.max(0,Math.min(100,Number(form.progress_percent)||0)),notes:form.notes.trim()||null};const r=editing?await client.from('evolution_plan_items').update(payload).eq('id',editing.id):await client.from('evolution_plan_items').insert({...payload,plan_id:plan.id,source:'manual',sort_order:items.length,is_milestone:false});if(r.error)setError(r.error.message);else{setShowItem(false);await load()}setSaving(false)}
- async function savePhase(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!plan)return;setSaving(true);setError('');const payload={name:phaseForm.name.trim(),description:phaseForm.description.trim()||null,planned_start:phaseForm.planned_start,planned_end:phaseForm.planned_end,duration_days:Math.max(1,Number(phaseForm.duration_days)||1),color_key:phaseForm.color_key};const r=editingPhase?await client.from('evolution_plan_phases').update(payload).eq('id',editingPhase.id):await client.from('evolution_plan_phases').insert({...payload,plan_id:plan.id,phase_key:'custom_'+Date.now(),sort_order:phases.length+1,is_milestone:false});if(r.error)setError(r.error.message);else{setShowPhase(false);await load()}setSaving(false)}
- async function deleteItem(i:Item){if(!window.confirm(i.work_item_id?'Retirer cette mission du plan sans supprimer sa fiche de travail ?':'Supprimer cette entrée du plan ?'))return;const r=await client.from('evolution_plan_items').delete().eq('id',i.id);if(r.error)setError(r.error.message);else await load()}
- async function deletePhase(p:Phase){if(!window.confirm('Supprimer cette phase ? Les missions resteront dans le plan sans phase.'))return;const r=await client.from('evolution_plan_phases').delete().eq('id',p.id);if(r.error)setError(r.error.message);else await load()}
- async function toggleDone(i:Item){const s=i.status==='done'?'todo':'done';const r=await client.from('evolution_plan_items').update({status:s,progress_percent:s==='done'?100:0}).eq('id',i.id);if(r.error)setError(r.error.message);else await load()}
+ async function saveItem(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();if(!plan)return
+  setSaving(true);setError('')
+  const payload={title:form.title.trim(),description:form.description.trim()||null,phase_id:form.phase_id||null,planned_start:form.planned_start||null,planned_end:form.planned_end||null,duration_days:Math.max(1,Number(form.duration_days)||1),status:form.status,progress_percent:Math.max(0,Math.min(100,Number(form.progress_percent)||0)),notes:form.notes.trim()||null}
+  if(navigator.onLine){
+   const r=editing?await client.from('evolution_plan_items').update(payload).eq('id',editing.id):await client.from('evolution_plan_items').insert({...payload,plan_id:plan.id,source:'manual',sort_order:items.length,is_milestone:false})
+   if(r.error)setError(r.error.message);else{setShowItem(false);await load()}
+  }else{
+   const now=new Date().toISOString()
+   const next:Item=editing?{...editing,...payload}:{id:crypto.randomUUID(),...payload,plan_id:plan.id,work_item_id:null,parent_item_id:null,sort_order:items.length,source:'manual',is_milestone:false}
+   await queueMutation(editing?{table:'evolution_plan_items',operation:'update',values:payload,filters:{id:editing.id!}}:{table:'evolution_plan_items',operation:'upsert',values:{...next,created_at:now,updated_at:now}})
+   const nextItems=editing?items.map(i=>i.id===editing.id?next:i):[...items,next]
+   setItems(nextItems);await cacheRecords('evolution-plan',{plan,phases,items:nextItems});setShowItem(false)
+  }
+  setSaving(false)
+ }
+ async function savePhase(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();if(!plan)return
+  setSaving(true);setError('')
+  const payload={name:phaseForm.name.trim(),description:phaseForm.description.trim()||null,planned_start:phaseForm.planned_start,planned_end:phaseForm.planned_end,duration_days:Math.max(1,Number(phaseForm.duration_days)||1),color_key:phaseForm.color_key}
+  if(navigator.onLine){
+   const r=editingPhase?await client.from('evolution_plan_phases').update(payload).eq('id',editingPhase.id):await client.from('evolution_plan_phases').insert({...payload,plan_id:plan.id,phase_key:'custom_'+Date.now(),sort_order:phases.length+1,is_milestone:false})
+   if(r.error)setError(r.error.message);else{setShowPhase(false);await load()}
+  }else{
+   const now=new Date().toISOString()
+   const next:Phase=editingPhase?{...editingPhase,...payload}:{id:crypto.randomUUID(),...payload,plan_id:plan.id,phase_key:'custom_'+Date.now(),sort_order:phases.length+1,is_milestone:false}
+   await queueMutation(editingPhase?{table:'evolution_plan_phases',operation:'update',values:payload,filters:{id:editingPhase.id}}:{table:'evolution_plan_phases',operation:'upsert',values:{...next,created_at:now,updated_at:now}})
+   const nextPhases=editingPhase?phases.map(p=>p.id===editingPhase.id?next:p):[...phases,next]
+   setPhases(nextPhases);await cacheRecords('evolution-plan',{plan,phases:nextPhases,items});setShowPhase(false)
+  }
+  setSaving(false)
+ }
+ async function deleteItem(i:Item){
+  if(!window.confirm(i.work_item_id?'Retirer cette mission du plan sans supprimer sa fiche de travail ?':'Supprimer cette entrée du plan ?'))return
+  if(navigator.onLine){const r=await client.from('evolution_plan_items').delete().eq('id',i.id);if(r.error){setError(r.error.message);return}}
+  else await queueMutation({table:'evolution_plan_items',operation:'delete',filters:{id:i.id}})
+  const next=items.filter(x=>x.id!==i.id);setItems(next);await cacheRecords('evolution-plan',{plan,phases,items:next})
+ }
+ async function deletePhase(p:Phase){
+  if(!window.confirm('Supprimer cette phase ? Les missions resteront dans le plan sans phase.'))return
+  if(navigator.onLine){const r=await client.from('evolution_plan_phases').delete().eq('id',p.id);if(r.error){setError(r.error.message);return}}
+  else await queueMutation({table:'evolution_plan_phases',operation:'delete',filters:{id:p.id}})
+  const nextPhases=phases.filter(x=>x.id!==p.id),nextItems=items.map(i=>i.phase_id===p.id?{...i,phase_id:null}:i)
+  setPhases(nextPhases);setItems(nextItems);await cacheRecords('evolution-plan',{plan,phases:nextPhases,items:nextItems})
+ }
+ async function toggleDone(i:Item){
+  const status=i.status==='done'?'todo':'done',progress_percent=status==='done'?100:0
+  if(navigator.onLine){const r=await client.from('evolution_plan_items').update({status,progress_percent}).eq('id',i.id);if(r.error){setError(r.error.message);return}}
+  else await queueMutation({table:'evolution_plan_items',operation:'update',values:{status,progress_percent},filters:{id:i.id}})
+  const next=items.map(x=>x.id===i.id?{...x,status,progress_percent}:x);setItems(next);await cacheRecords('evolution-plan',{plan,phases,items:next})
+ }
 
  if(loading)return <div className="evo-loading"><RefreshCw/> Chargement du plan d'évolution…</div>
  if(!plan)return <section className="evolution-page"><small className="eyebrow">PILOTAGE STRATÉGIQUE</small><h1>Plans et évolution</h1><p>Aucun plan actif n'est disponible.</p></section>
