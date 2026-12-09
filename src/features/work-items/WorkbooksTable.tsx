@@ -121,11 +121,37 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   }
 
   async function renameColumn(column:WorkbookColumn){
-    const name=window.prompt('Nom de la colonne',column.name)?.trim()
+    const name=window.prompt('Nouveau titre de la colonne',column.name)?.trim()
     if(!name||name===column.name)return
     if(navigator.onLine){const {error:renameError}=await client.from('workbook_columns').update({name}).eq('id',column.id);if(renameError){setError(renameError.message);return}}
     else await queueMutation({table:'workbook_columns',operation:'update',values:{name},filters:{id:column.id},expectedUpdatedAt:column.updated_at})
     setColumns(current=>current.map(item=>item.id===column.id?{...item,name}:item))
+    await cacheRecords('workbook:'+activeId,{columns:columns.map(item=>item.id===column.id?{...item,name}:item),rows,cells,sources})
+  }
+
+  async function deleteWorkbook(){
+    if(!active)return
+    if(!window.confirm('Supprimer le classeur « '+active.name+' » ? Toutes ses lignes, cellules et sources seront également supprimées. Cette action est irréversible.'))return
+    setBusy(true);setError('')
+    if(navigator.onLine){const {error:deleteError}=await client.from('workbooks').delete().eq('id',active.id);if(deleteError){setError(deleteError.message);setBusy(false);return}}
+    else await queueMutation({table:'workbooks',operation:'delete',filters:{id:active.id},expectedUpdatedAt:active.updated_at})
+    const remaining=workbooks.filter(book=>book.id!==active.id)
+    setWorkbooks(remaining);setActiveId(remaining[0]?.id??'')
+    await cacheRecords('books:'+spaceId,remaining)
+    await cacheRecords('workbook:'+active.id,{columns:[],rows:[],cells:[],sources:[]})
+    setBusy(false)
+  }
+
+  async function deleteColumn(column:WorkbookColumn){
+    if(!window.confirm('Supprimer la colonne « '+column.name+' » et toutes les valeurs enregistrées dans cette colonne ?'))return
+    setBusy(true);setError('')
+    if(navigator.onLine){const {error:deleteError}=await client.from('workbook_columns').delete().eq('id',column.id);if(deleteError){setError(deleteError.message);setBusy(false);return}}
+    else await queueMutation({table:'workbook_columns',operation:'delete',filters:{id:column.id},expectedUpdatedAt:column.updated_at})
+    const nextColumns=columns.filter(item=>item.id!==column.id)
+    const nextCells=cells.filter(cell=>cell.column_id!==column.id)
+    setColumns(nextColumns);setCells(nextCells)
+    await cacheRecords('workbook:'+activeId,{columns:nextColumns,rows,cells:nextCells,sources})
+    setBusy(false)
   }
 
   async function makeColumn(event:FormEvent<HTMLFormElement>){
@@ -234,10 +260,10 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
 
   return <section className="workbooks">
     <div className="workbooks-heading"><div><h2>Classeurs de travail</h2><p>Des tableaux structurés pour collecter, comparer et documenter les informations.</p></div><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Nouveau classeur</button></div>
-    {workbooks.length>0&&<div className="workbook-tabs">{workbooks.map(book=><button key={book.id} className={book.id===activeId?'selected':''} onClick={()=>setActiveId(book.id)}>{book.template_key==='people_directory'?<Users/>:book.template_key==='research_register'?<BookOpen/>:<Table2/>}{book.name}</button>)}</div>}
+    {workbooks.length>0&&<div className="workbook-picker"><label htmlFor="workbook-select">Classeur de cette mission</label><select id="workbook-select" value={activeId} onChange={event=>setActiveId(event.target.value)}>{workbooks.map(book=><option key={book.id} value={book.id}>{book.name}</option>)}</select><span>{workbooks.length} classeur(s)</span></div>}
     {loading?<div className="workbook-empty">Chargement du classeur…</div>:!active?<div className="workbook-empty"><Table2/><b>Aucun classeur pour cette mission</b><span>Crée un tableau vide ou pars d'un modèle adapté à ta recherche.</span><button className="primary" onClick={()=>setNewBook(true)}><Plus/>Créer un classeur</button></div>:<>
-      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s) · <button className="text-action" onClick={()=>void renameWorkbook()}>Renommer</button> · <button className="text-action" onClick={()=>{setTemplateName(active.name);setSaveTemplateOpen(true)}}>Enregistrer comme modèle</button></span></div><div className="workbook-actions"><button className="secondary" onClick={()=>void exportWorkbook()}><Download/>Exporter</button><label className="secondary import-label"><Upload/>Importer<input type="file" accept=".xlsx,.csv" disabled={importing} onChange={event=>{const file=event.target.files?.[0];if(file)void importWorkbook(file);event.target.value=''}}/></label><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ligne</button></div></div>
-      {columns.length===0?<div className="workbook-empty">Ce classeur est vide. Ajoute les colonnes dont tu as besoin.</div>:<> <div className="sheet-search"><Search/><input value={rowQuery} onChange={e=>setRowQuery(e.target.value)} placeholder="Rechercher dans ce classeur…"/><span>{visibleRows.length} / {rows.length}</span></div><div className="sheet-scroll"><table className="sheet"><thead><tr><th className="row-number">#</th>{columns.map(col=><th key={col.id} style={{minWidth:col.width_px}}><button className="column-title" title="Double-cliquer pour renommer" onDoubleClick={()=>void renameColumn(col)}>{col.name}{col.is_required&&<i> *</i>}</button></th>)}<th className="source-head">Sources</th><th className="actions-head"></th></tr></thead><tbody>
+      <div className="workbook-toolbar"><div><b>{active.name}</b><span>{rows.length} entrée(s) · {columns.length} colonne(s) · <button className="text-action" onClick={()=>void renameWorkbook()}>Renommer</button> · <button className="text-action" onClick={()=>{setTemplateName(active.name);setSaveTemplateOpen(true)}}>Enregistrer comme modèle</button> · <button className="text-action danger-text" onClick={()=>void deleteWorkbook()} disabled={busy}>Supprimer le classeur</button></span></div><div className="workbook-actions"><button className="secondary" onClick={()=>void exportWorkbook()}><Download/>Exporter</button><label className="secondary import-label"><Upload/>Importer<input type="file" accept=".xlsx,.csv" disabled={importing} onChange={event=>{const file=event.target.files?.[0];if(file)void importWorkbook(file);event.target.value=''}}/></label><button className="secondary" onClick={()=>setNewColumn(true)}><Plus/>Colonne</button><button className="primary" onClick={()=>void makeRow()} disabled={busy}><Plus/>Ligne</button></div></div>
+      {columns.length===0?<div className="workbook-empty">Ce classeur est vide. Ajoute les colonnes dont tu as besoin.</div>:<> <div className="sheet-search"><Search/><input value={rowQuery} onChange={e=>setRowQuery(e.target.value)} placeholder="Rechercher dans ce classeur…"/><span>{visibleRows.length} / {rows.length}</span></div><div className="sheet-scroll"><table className="sheet"><thead><tr><th className="row-number">#</th>{columns.map(col=><th key={col.id} style={{minWidth:col.width_px}}><div className="column-heading"><button className="column-title" title="Renommer le titre de la colonne" onClick={()=>void renameColumn(col)}>{col.name}{col.is_required&&<i> *</i>}</button><button className="icon-button column-delete" title={'Supprimer la colonne '+col.name} aria-label={'Supprimer la colonne '+col.name} onClick={()=>void deleteColumn(col)} disabled={busy}><Trash2/></button></div></th>)}<th className="source-head">Sources</th><th className="actions-head"></th></tr></thead><tbody>
         {visibleRows.map((row,index)=><tr key={row.id}><td className="row-number">{index+1}</td>{columns.map(col=><td key={col.id}>{col.data_type==='select'?<select aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}}><option value="">Choisir…</option>{(col.options??[]).map(option=><option key={option} value={option}>{option}</option>)}</select>:col.data_type==='long_text'?<textarea aria-label={col.name+' ligne '+(index+1)} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>:<input aria-label={col.name+' ligne '+(index+1)} type={col.data_type==='date'?'date':col.data_type==='number'?'number':col.data_type==='email'?'email':col.data_type==='url'?'url':'text'} value={displayValue(row.id,col)} onBlur={event=>void updateCell(row.id,col.id,event.target.value)} onChange={event=>{const value=event.target.value;setCells(current=>{const old=current.find(cell=>cell.row_id===row.id&&cell.column_id===col.id);return old?current.map(cell=>cell===old?{...cell,value}:cell):[...current,{id:row.id+'-'+col.id,row_id:row.id,column_id:col.id,value}]})}} placeholder="Saisir…"/>}</td>)}<td><button className="source-button" onClick={()=>setSourceRow(row)}><Link2/> {sources.filter(source=>source.row_id===row.id).length} source(s)</button></td><td className="row-actions"><button className="icon-button" title="Ouvrir la fiche" onClick={()=>setSelectedRow(row)}><FileText/></button><button className="icon-button" title="Supprimer la ligne" onClick={()=>void deleteRow(row)}><Trash2/></button></td></tr>)}
         {visibleRows.length===0&&<tr><td colSpan={columns.length+3} className="no-rows">Aucune entrée. Clique sur « Ajouter une ligne » pour commencer.</td></tr>}
       </tbody></table></div></>}
