@@ -27,7 +27,7 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
   setLoading(true)
   const cacheKey='work-items:'+(moduleKey??'all')
   if(!navigator.onLine){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);setLoading(false);return}
-  let request=client.from('work_items').select('id,title,description,module_key,status,priority,due_at,assignee_id').order('created_at',{ascending:false})
+  let request=client.from('work_items').select('id,title,description,module_key,status,priority,due_at,assignee_id,is_archived,consolidated_into_work_item_id').eq('is_archived',false).order('created_at',{ascending:false})
   if(moduleKey)request=request.eq('module_key',moduleKey)
   const {data,error:loadError}=await request.limit(200)
   if(loadError){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);else setError(loadError.message)}
@@ -46,7 +46,7 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
   const item:WorkItem={id:crypto.randomUUID(),updated_at:now,title:title.trim(),description:description.trim()||null,module_key:moduleKey??'operations',status:'todo',priority,due_at:dueAt||null}
   const payload={...item,created_by:user?.id,created_at:now}
   if(navigator.onLine){
-   const {data,error:createError}=await client.from('work_items').insert(payload).select('id,title,description,module_key,status,priority,due_at').single()
+   const {data,error:createError}=await client.from('work_items').insert(payload).select('id,title,description,module_key,status,priority,due_at,is_archived,consolidated_into_work_item_id').single()
    if(createError)setError(createError.message)
    else if(data){const saved=data as WorkItem;setItems(current=>[saved,...current]);setSelected(saved);setShowCreate(false);setTitle('');setDescription('');setPriority('normal');setDueAt('')}
   }else{
