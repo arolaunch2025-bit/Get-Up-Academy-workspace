@@ -16,9 +16,9 @@ export type Workbook = {
   name: string
   description: string | null
   template_key: string
+  study_mode?: 'general' | 'theoretical' | 'practical'
+  domain_key?: string | null
   updated_at?: string
-  is_archived?: boolean
-  consolidated_into_work_item_id?: string | null
 }
 export type WorkbookColumn = {
   id: string
