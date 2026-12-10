@@ -12,7 +12,7 @@ Projet : `uezowcgjenhblbjcghsf` (get-up workspace, eu-west-1).
 | 20261201152313 | simplify_workspace_onboarding | Inscription automatique, rattrapage des comptes Auth et collaboration simplifiée |
 | 20261201152507 | simplify_workspace_storage_access | Accès collaboratif aux fichiers partagés |
 | 20261201153259 | work_item_workspaces_and_workbooks | Espaces de mission, classeurs, colonnes, lignes, cellules et sources |
-| 20261201153639 | workbook_cell_integrity_guard | Cohérence des lignes et colonnes d'un classeur |
+| 20261201153639 | workbook_cell_integrity_guard | Cohérence des lignes et colonnes d'un classeur |\n| 20261210183605 | add_theoretical_practical_workbook_modes_and_hierarchical_rows | Modes théorique/pratique, hiérarchie, archivage et création automatique des deux classeurs minimum |\n| 20261210184208 | seed_agriculture_market_gardening_marketing_mission_and_workbooks | Mission Agriculture et maraîchage, quatre classeurs, template 20 colonnes et arborescences |\n| 20261210190040 | seed_agriculture_market_gardening_marketing_mission_and_workbooks | Réexécution idempotente du seed Agriculture / Maraîchage |\n| 20261210190250 | backfill_theoretical_practical_workbooks_for_all_missions | Rattrapage des deux classeurs minimum pour les missions historiques |
 
 ## Important : baseline initiale
 
