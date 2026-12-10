@@ -42,7 +42,7 @@ begin
   ) then
     alter table public.workbooks
       add constraint workbooks_study_mode_check
-      check (study_mode is null or study_mode in ('theoretical', 'practical'));
+      check (study_mode is null or study_mode in ('general', 'theoretical', 'practical'));
   end if;
 end
 $$;

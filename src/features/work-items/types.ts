@@ -16,7 +16,7 @@ export type Workbook = {
   name: string
   description: string | null
   template_key: string
-  study_mode?: 'theoretical' | 'practical' | null
+  study_mode?: 'general' | 'theoretical' | 'practical' | null
   domain_key?: string | null
   updated_at?: string
 }
