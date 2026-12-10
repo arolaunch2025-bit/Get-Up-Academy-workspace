@@ -106,7 +106,7 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
     setBusy(true);setError('')
     try{
       const id=template.startsWith('saved:')?await createWorkbookFromTemplate(client,spaceId,bookName.trim(),template.slice(6)):await createWorkbook(client,spaceId,bookName.trim(),template as 'custom'|'people_directory'|'research_register')
-      setBookName('');setNewBook(false);const book={id,name:bookName.trim(),description:null,template_key:template};setWorkbooks(current=>[...current,book]);setActiveId(id);await cacheRecords('books:'+spaceId,[...workbooks,book]);if(navigator.onLine)await loadBooks()
+      setBookName('');setNewBook(false);const book={id,name:bookName.trim(),description:null,template_key:template,study_mode:'general' as const,domain_key:null};setWorkbooks(current=>[...current,book]);setActiveId(id);await cacheRecords('books:'+spaceId,[...workbooks,book]);if(navigator.onLine)await loadBooks()
     }catch(e){setError(e instanceof Error?e.message:'Création impossible')}
     setBusy(false)
   }
