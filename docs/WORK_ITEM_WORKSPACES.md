@@ -59,3 +59,34 @@ Les colonnes peuvent être ajoutées et renommées. Les classeurs peuvent être 
 - collaboration en temps réel et suivi des modifications.
 
 Ces évolutions doivent conserver les tables métier distinctes et être ajoutées par migrations numérotées, sans modifier les migrations déjà appliquées.
+
+
+## Études théoriques et pratiques
+
+Chaque mission dispose au minimum de deux classeurs complémentaires :
+- **Théorique** : estimations, hypothèses, recherches documentaires et informations publiées. Une source documentaire ne vaut pas confirmation terrain.
+- **Pratique** : entretiens, enquêtes, visites, mesures et observations réellement effectués.
+
+Les missions peuvent avoir plusieurs classeurs lorsque plusieurs domaines ou filières doivent rester séparés. Les classeurs d'un même objectif peuvent ainsi être organisés par domaine (ex. Agriculture et Maraîchage) et par mode (théorique / pratique).
+
+Les classeurs d'étude marketing utilisent un modèle commun souple de 13 champs d'analyse et jusqu'à 7 champs de traçabilité (source, nature, période, collecteur, lieu de collecte, vérification/fiabilité, preuves et observations). Un classeur peut n'utiliser que les champs pertinents ; 20 n'est pas un minimum.
+
+## Hiérarchie des niches et éléments
+
+Les lignes peuvent être hiérarchisées dans un même classeur via `workbook_rows.parent_row_id`. Le parent doit appartenir au même classeur et les cycles sont interdits. Les produits, espèces, cultures et sous-niches sont des lignes/éléments, pas des missions.
+
+## Première consolidation : Agriculture et maraîchage
+
+Mission canonique : **Étude marketing — Agriculture et maraîchage**.
+
+Quatre classeurs :
+1. Études théoriques — Agriculture
+2. Études pratiques — Agriculture
+3. Études théoriques — Maraîchage
+4. Études pratiques — Maraîchage
+
+Les six anciennes missions marketing (Gingembre, Oignon, Piment, Pomme de terre, Sésame, Tomate) sont archivées et reliées à la mission consolidée ; leur historique et leurs liens de planification sont conservés. Les éléments sont repris dans les arborescences des classeurs. Les informations reprises des anciennes descriptions restent à vérifier et sont signalées comme telles dans le classeur théorique.
+
+## Règle d'amorçage
+
+Un trigger crée automatiquement un classeur théorique et un classeur pratique lorsqu'une nouvelle mission est créée. Une mission multi-domaine peut ensuite ajouter un couple de classeurs par domaine. Les missions historiques peuvent être complétées progressivement, sans suppression de données.
