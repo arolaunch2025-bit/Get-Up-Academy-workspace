@@ -252,7 +252,21 @@ export default function WorkbooksTable({ client, spaceId }: Props) {
   </section>
 }
 
-function rowDepth(row:WorkbookRow,rows:WorkbookRow[]):number {\n  let depth=0;let parent=row.parent_row_id;const seen=new Set<string>()\n  while(parent&&!seen.has(parent)){seen.add(parent);const found=rows.find(item=>item.id===parent);if(!found)break;depth++;parent=found.parent_row_id??null}\n  return Math.min(depth,6)\n}\n\nfunction displayCellText(value:unknown):string {
+function rowDepth(row:WorkbookRow,rows:WorkbookRow[]):number {
+  let depth=0
+  let parent=row.parent_row_id
+  const seen=new Set<string>()
+  while(parent&&!seen.has(parent)){
+    seen.add(parent)
+    const found=rows.find(item=>item.id===parent)
+    if(!found)break
+    depth++
+    parent=found.parent_row_id??null
+  }
+  return Math.min(depth,6)
+}
+
+function displayCellText(value:unknown):string {
   if(value===null||value===undefined)return ''
   if(typeof value==='object')return JSON.stringify(value)
   return String(value)
