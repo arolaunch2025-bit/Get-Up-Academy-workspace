@@ -102,7 +102,6 @@ update _guw_targets t
 set target_work_item_id=w.id
 from public.work_items w
 where w.subproject_id=t.subproject_id
-  and w.module_key=t.module_key
   and w.title=t.target_title;
 
 update _guw_targets t
@@ -172,6 +171,13 @@ begin
 
   select count(*) into v_unmapped from _guw_sources
   where family_key is null or target_work_item_id is null or niche_label is null;
+  if v_unmapped>0 then
+    raise notice 'Diagnostics migration: total sources %, sans famille %, sans cible %, sans niche %',
+      (select count(*) from _guw_sources),
+      (select count(*) from _guw_sources where family_key is null),
+      (select count(*) from _guw_sources where target_work_item_id is null),
+      (select count(*) from _guw_sources where niche_label is null);
+  end if;
   if v_unmapped>0 then
     raise exception 'Migration interrompue: % mission(s) ne possèdent pas de correspondance non ambiguë.',v_unmapped;
   end if;
