@@ -15,6 +15,8 @@ export type Workbook = {
   description: string | null
   template_key: string
   updated_at?: string
+  is_archived?: boolean
+  consolidated_into_work_item_id?: string | null
 }
 export type WorkbookColumn = {
   id: string
@@ -27,7 +29,7 @@ export type WorkbookColumn = {
   width_px: number
   updated_at?: string
 }
-export type WorkbookRow = { id: string; row_order: number; updated_at?: string }
+export type WorkbookRow = { id: string; row_order: number; parent_row_id?: string | null; updated_at?: string }
 export type WorkbookCell = { id: string; row_id: string; column_id: string; value: unknown; updated_at?: string }
 export type WorkbookSource = {
   id: string
