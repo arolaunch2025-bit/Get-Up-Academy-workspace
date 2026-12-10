@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Plus, Table2, Users, BookOpen, ExternalLink, Link2, Trash2, X, Save, Search, FileText, Download, Upload } from 'lucide-react'
+import { Plus, Table2, ExternalLink, Link2, Trash2, X, Save, Search, FileText, Download, Upload } from 'lucide-react'
 import type { Workbook, WorkbookCell, WorkbookColumn, WorkbookRow, WorkbookSource } from './types'
 import { addWorkbookColumn, addWorkbookRow, createWorkbook, saveCell } from './workbook-service'
 import RecordDetailModal from './RecordDetailModal'
