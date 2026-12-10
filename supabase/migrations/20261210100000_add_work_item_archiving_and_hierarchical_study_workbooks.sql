@@ -30,8 +30,11 @@ create index if not exists work_items_consolidated_into_idx
   where consolidated_into_work_item_id is not null;
 
 alter table public.workbooks
-  add column if not exists study_mode text,
+  add column if not exists study_mode text default 'general',
   add column if not exists domain_key text;
+
+update public.workbooks set study_mode = 'general' where study_mode is null;
+alter table public.workbooks alter column study_mode set default 'general';
 
 do $$
 begin
