@@ -213,6 +213,20 @@ begin
   set work_item_id=null
   where e.work_item_id in (select source_work_item_id from _guw_sources);
 
+  -- Preserve source mission context in the canonical mission space and in the
+  -- converted niche row below, before source spaces are removed by cascade.
+  update public.work_item_spaces target_space
+  set overview=concat_ws(E'\\n\\n',nullif(target_space.overview,''),(
+        select string_agg('['||s.source_title||'] '||s.source_description,E'\\n\\n' order by s.source_title)
+        from _guw_sources s where s.target_space_id=target_space.id and nullif(s.source_description,'') is not null
+      )),
+      working_notes=concat_ws(E'\\n\\n',nullif(target_space.working_notes,''),(
+        select string_agg('['||s.source_title||'] '||coalesce(src_space.working_notes,''),E'\\n\\n' order by s.source_title)
+        from _guw_sources s join public.work_item_spaces src_space on src_space.work_item_id=s.source_work_item_id
+        where s.target_space_id=target_space.id and nullif(src_space.working_notes,'') is not null
+      )),updated_at=now()
+  where target_space.id in (select target_space_id from _guw_sources);
+
   -- Keep all activity rows and their entity references while moving their owner.
   update public.work_item_activity a
   set work_item_id=s.target_work_item_id,
@@ -252,7 +266,8 @@ begin
   -- are replaced by the canonical mission's own pair created by the existing trigger.
   create temporary table _guw_source_books on commit drop as
   select s.source_work_item_id,s.source_title,s.niche_label,s.target_work_item_id,
-    s.target_space_id,b.id workbook_id,b.name workbook_name,b.study_mode,b.created_by,
+    s.target_space_id,ws.overview source_overview,ws.working_notes source_working_notes,
+    b.id workbook_id,b.name workbook_name,b.study_mode,b.created_by,
     (
       exists(select 1 from public.workbook_rows r where r.workbook_id=b.id)
       or exists(select 1 from public.workbook_columns c where c.workbook_id=b.id)
@@ -409,18 +424,6 @@ begin
     )
   ) then
     raise exception 'Contrôle final échoué: une mission commune ne possède pas sa paire théorique/pratique.';
-  end if;
-
-  if exists(
-    select 1 from _guw_targets t
-    join public.work_item_spaces ws on ws.work_item_id=t.target_work_item_id
-    join public.workbooks b on b.work_item_space_id=ws.id
-    where t.family_key='marketing' and b.study_mode in ('theoretical','practical')
-    group by b.id having count(
-      (select c.id from public.workbook_columns c where c.workbook_id=b.id)
-    ) < 0
-  ) then
-    raise exception 'Contrôle marketing impossible.';
   end if;
 
   if exists(
