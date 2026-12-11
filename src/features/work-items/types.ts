@@ -10,6 +10,8 @@ export type WorkItem = {
   is_archived?: boolean
   consolidated_into_work_item_id?: string | null
   updated_at?: string
+  is_archived?: boolean
+  consolidated_into_work_item_id?: string | null
 }
 export type Workbook = {
   id: string

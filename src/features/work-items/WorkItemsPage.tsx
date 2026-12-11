@@ -26,7 +26,7 @@ export default function WorkItemsPage({client,moduleKey,moduleName}:Props){
  async function load(){
   setLoading(true)
   const cacheKey='work-items:'+(moduleKey??'all')
-  if(!navigator.onLine){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached);setLoading(false);return}
+  if(!navigator.onLine){const cached=await readCached<WorkItem[]>(cacheKey);if(cached)setItems(cached.filter(item=>!item.is_archived));setLoading(false);return}
   let request=client.from('work_items').select('id,title,description,module_key,status,priority,due_at,assignee_id,is_archived,consolidated_into_work_item_id').eq('is_archived',false).order('created_at',{ascending:false})
   if(moduleKey)request=request.eq('module_key',moduleKey)
   const {data,error:loadError}=await request.limit(200)
