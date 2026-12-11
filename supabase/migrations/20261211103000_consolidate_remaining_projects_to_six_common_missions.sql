@@ -352,7 +352,9 @@ begin
 
     if v_total_rows=1 and v_root_rows=1 then
       select id into v_niche_row from public.workbook_rows
-      where workbook_id=v_book.workbook_id and parent_row_id is null limit 1;
+      where workbook_id=v_book.workbook_id and parent_row_id is null
+        and id<>v_domain_row
+      order by row_order,id limit 1;
       update public.workbook_rows set parent_row_id=v_domain_row,row_order=1,updated_at=now()
       where id=v_niche_row;
     else
