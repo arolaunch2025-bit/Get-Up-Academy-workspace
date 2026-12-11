@@ -63,7 +63,7 @@ Ces évolutions doivent conserver les tables métier distinctes et être ajouté
 
 ## Études théoriques et pratiques
 
-Chaque mission dispose au minimum de deux classeurs complémentaires :
+Chaque mission dispose de deux classeurs complémentaires créés automatiquement :
 - **Théorique** : estimations, hypothèses, recherches documentaires et informations publiées. Une source documentaire ne vaut pas confirmation terrain.
 - **Pratique** : entretiens, enquêtes, visites, mesures et observations réellement effectués.
 
@@ -77,16 +77,16 @@ Les lignes peuvent être hiérarchisées dans un même classeur via `workbook_ro
 
 ## Première consolidation : Agriculture et maraîchage
 
-Mission canonique : **Étude marketing — Agriculture et maraîchage**.
+Mission canonique visée : **Étude marketing — Agriculture et maraîchage**.
 
-Quatre classeurs :
+Quatre classeurs visés :
 1. Études théoriques — Agriculture
 2. Études pratiques — Agriculture
 3. Études théoriques — Maraîchage
 4. Études pratiques — Maraîchage
 
-Les six anciennes missions marketing (Gingembre, Oignon, Piment, Pomme de terre, Sésame, Tomate) sont archivées et reliées à la mission consolidée ; leur historique et leurs liens de planification sont conservés. Les éléments sont repris dans les arborescences des classeurs. Les informations reprises des anciennes descriptions restent à vérifier et sont signalées comme telles dans le classeur théorique.
+Les six anciennes missions marketing (Gingembre, Oignon, Piment, Pomme de terre, Sésame, Tomate) doivent être archivées et reliées à la mission consolidée, sans supprimer leur historique ni leurs liens de planification. **Cette migration de données n'est pas exécutée par le présent changement** : les identifiants et la présence de la mission canonique doivent être vérifiés avant toute modification des enregistrements existants.
 
 ## Règle d'amorçage
 
-Un trigger crée automatiquement un classeur théorique et un classeur pratique lorsqu'une nouvelle mission est créée. Une mission multi-domaine peut ensuite ajouter un couple de classeurs par domaine. Les missions historiques peuvent être complétées progressivement, sans suppression de données.
+Un trigger crée automatiquement un classeur théorique et un classeur pratique lorsqu'une nouvelle mission reçoit son espace de travail. Une mission multi-domaine peut ensuite ajouter un couple de classeurs par domaine. Les missions historiques sont complétées progressivement, sans suppression de données.
