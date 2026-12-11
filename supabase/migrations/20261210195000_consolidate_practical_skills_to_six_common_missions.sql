@@ -399,8 +399,13 @@ begin
     raise exception 'Migration interrompue: % classeur(s) source n''ont pas été transférés.',v_bad;
   end if;
 
+  -- The AFTER DELETE activity trigger would insert a row referencing the
+  -- just-deleted work_item_id, violating its own FK. Historical activity was
+  -- already transferred above, so suppress only this redundant delete event.
+  alter table public.work_items disable trigger work_items_activity;
   delete from public.work_items w
   where w.id in (select source_work_item_id from _guw_sources);
+  alter table public.work_items enable trigger work_items_activity;
 
   -- Final invariants: exactly six common missions for each of the nine subprojects.
   select count(*) into v_remaining
