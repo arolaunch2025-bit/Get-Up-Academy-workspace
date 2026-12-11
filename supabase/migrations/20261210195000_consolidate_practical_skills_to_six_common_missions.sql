@@ -167,7 +167,10 @@ begin
       else null
     end
   where sp.project_id='f75eca0c-4e6e-482e-96ae-0f900d26d57a'
-    and w.id is distinct from t.target_work_item_id;
+    and w.id is distinct from t.target_work_item_id
+    -- Exclude the 54 canonical targets created immediately above: their titles
+    -- intentionally differ from legacy source prefixes and must never be migrated.
+    and not exists (select 1 from _guw_targets canonical where canonical.target_work_item_id=w.id);
 
   select count(*) into v_unmapped from _guw_sources
   where family_key is null or target_work_item_id is null or niche_label is null;
@@ -298,7 +301,7 @@ begin
   -- Add hierarchy metadata to every retained general workbook and convert its
   -- existing placeholder row into the niche node without overwriting user cells.
   for v_book in
-    select sb.workbook_id,sb.niche_label,sb.subproject_title,sb.source_title,
+    select sb.workbook_id,sb.niche_label,s.subproject_title,sb.source_title,
       sb.source_work_item_id,sb.created_by,
       concat_ws(E'\n\n',nullif(s.source_description,''),
         nullif(ws.overview,''),nullif(ws.working_notes,'')) full_description
